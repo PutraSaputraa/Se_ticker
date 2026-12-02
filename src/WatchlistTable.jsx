@@ -6,7 +6,8 @@ import TableScroll from './components/TableScroll.jsx';
 import TickerLink from './components/TickerLink.jsx';
 import UpdatedValue from './components/UpdatedValue.jsx';
 import { formatDateCompact, formatVolume } from './format.js';
-import { getStage2Score } from './stage2Score.js';
+import { getStage2Score, getTrendRuleStatus, trendRuleStatusLabels } from './stage2Score.js';
+import usePopoverPosition from './usePopoverPosition.js';
 import { hasWatchlistCategory, watchlistCategories } from './watchlist.js';
 import { strongWatchStage2, watchPriceStatus, watchVolumePass } from './watchlistSignals.js';
 
@@ -28,10 +29,9 @@ function useTrendScores(symbolsKey) {
         const payload = await response.json().catch(() => null);
         if (gen !== generation.current) return;
         if (response.ok && payload?.trendTemplate) {
-          const { passed, total } = payload.trendTemplate;
           setScores((s) => ({
             ...s,
-            [symbol]: { passed, total },
+            [symbol]: payload.trendTemplate,
           }));
         } else {
           setScores((s) => ({ ...s, [symbol]: null }));
@@ -116,17 +116,75 @@ function useWatchlistData(symbolsKey) {
   return rows;
 }
 
-function TrendScoreBadge({ score }) {
+function TrendScoreBadge({ score, symbol }) {
   const { t } = useTranslation();
   if (score === undefined) return <QuoteSkeleton label="Memuat skor Stage 2…" />;
   const display = getStage2Score(score?.passed, score?.total);
-  if (!display) return <span className="research-cell-note">{t("Belum tersedia")}</span>;
+  if (!display) return <span className="research-cell-note">{t('Belum tersedia')}</span>;
+  return <TrendScoreDetails score={score} symbol={symbol} tone={display.tone} />;
+}
 
+function TrendScoreDetails({ score, symbol, tone }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const trigger = useRef(null);
+  const popup = useRef(null);
+  const hoverOpened = useRef(false);
+  const [open, setOpen] = useState(false);
+  usePopoverPosition(trigger, popup, open, 0);
+
+  const { passed, total, rules, values } = score;
+  const label = t('Rincian kriteria Stage 2 untuk {0}', symbol);
   return (
-    <span className={`research-badge research-badge--${display.tone}`}
-      title={t("{0} dari {1} kriteria Stage 2 lolos", score.passed, score.total)}>
-      {score.passed}/{score.total}
-    </span>
+    <div className="watchlist-score-control" onPointerLeave={(event) => {
+      if (event.pointerType === 'mouse' && hoverOpened.current && popup.current.matches(':popover-open')) {
+        popup.current.hidePopover();
+      }
+    }}>
+      <button ref={trigger} type="button" className="watchlist-score-trigger" popoverTarget={id}
+        aria-controls={id} aria-expanded={open} aria-label={`${passed}/${total} · ${label}`}
+        onPointerEnter={(event) => {
+          const panel = popup.current;
+          if (event.pointerType !== 'mouse' || !panel.showPopover || panel.matches(':popover-open')) return;
+          hoverOpened.current = true;
+          panel.showPopover({ source: event.currentTarget });
+        }}
+        onClick={(event) => {
+          if (hoverOpened.current && popup.current.matches(':popover-open')) {
+            event.preventDefault();
+            hoverOpened.current = false;
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Tab' && open) popup.current.hidePopover();
+        }}>
+        <span className={`research-badge research-badge--${tone}`}>{passed}/{total}</span>
+      </button>
+      <div ref={popup} id={id} popover="auto" role="region" aria-label={label}
+        className="watchlist-score-popover" data-positioned={open} onToggle={(event) => {
+          const next = event.currentTarget.matches(':popover-open');
+          if (!next) hoverOpened.current = false;
+          setOpen(next);
+        }}>
+        <div className="watchlist-score-heading">
+          <strong>{t('Tren Stage 2')} · {symbol}</strong>
+          <span>{passed}/{total} {t('kriteria lolos')}</span>
+        </div>
+        {Array.isArray(rules) && rules.length > 0 ? (
+          <ul className="watchlist-score-rules" role="list">
+            {rules.map((rule) => {
+              const status = getTrendRuleStatus(rule, values);
+              return (
+                <li key={rule.key}>
+                  <span>{t(rule.label)}</span>
+                  <strong data-status={status}>{t(trendRuleStatusLabels[status])}</strong>
+                </li>
+              );
+            })}
+          </ul>
+        ) : <p>{t('Rincian kriteria belum tersedia.')}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -362,7 +420,7 @@ const WatchlistRow = memo(function WatchlistRow({
           onSetWatchPrice={onSetWatchPrice} disabled={disabled || !quote} /></td>
         <td>{state === 'loading' ? <QuoteSkeleton label="Memuat status harga pantauan…" /> : <BreakoutBadge state={state} />}</td>
         <td><WatchlistRating symbol={symbol} rating={rating} onSetRating={onSetRating} disabled={disabled} /></td>
-        <td className="watchlist-stage"><TrendScoreBadge score={trendScore} /></td>
+        <td className="watchlist-stage"><TrendScoreBadge score={trendScore} symbol={symbol} /></td>
         <td className="num">
           {state === 'loading' ? <QuoteSkeleton label="Memuat harga dan volume…" /> : <>
             <span>{Number.isFinite(quote?.volume) ? quote.volume.toLocaleString(getLocale()) : t('Belum tersedia')}</span>

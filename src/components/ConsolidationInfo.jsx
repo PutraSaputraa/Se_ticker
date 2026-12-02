@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import {
   consolidationSessionDate,
   consolidationSessionLabel,
@@ -10,6 +10,7 @@ import {
   validCount,
 } from '../consolidationView.js';
 import useTranslation from '../useTranslation.js';
+import usePopoverPosition from '../usePopoverPosition.js';
 
 const glossary = {
   consolidation: ['Konsolidasi', 'Harga bergerak dalam rentang yang relatif tetap sesuai kriteria pemindai.'],
@@ -30,29 +31,7 @@ export function ConsolidationHelp({ label, topics }) {
   const popup = useRef(null);
   const [open, setOpen] = useState(false);
 
-  useLayoutEffect(() => {
-    if (!open) return;
-    const panel = popup.current;
-    function place() {
-      if (!panel.matches(':popover-open')) return;
-      const bounds = trigger.current.getBoundingClientRect();
-      const { clientWidth: width, clientHeight: height } = document.documentElement;
-      const gap = 8;
-      const left = Math.max(gap, Math.min(bounds.left, width - panel.offsetWidth - gap));
-      const below = bounds.bottom + gap;
-      const above = bounds.top - panel.offsetHeight - gap;
-      const top = Math.max(gap, Math.min(below + panel.offsetHeight <= height - gap ? below : above, height - panel.offsetHeight - gap));
-      panel.style.left = left + 'px';
-      panel.style.top = top + 'px';
-    }
-    place();
-    window.addEventListener('resize', place);
-    document.addEventListener('scroll', place, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('resize', place);
-      document.removeEventListener('scroll', place, true);
-    };
-  }, [open]);
+  usePopoverPosition(trigger, popup, open);
 
   return (
     <>

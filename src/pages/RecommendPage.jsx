@@ -13,7 +13,7 @@ export default function RecommendPage({ account }) {
         disabled={watchlistDisabled}
         formatPrice={formatPrice}
         formatDate={formatDate}
-        onAdd={account.addWatchlistSymbol}
+        onWatchChange={account.setScannerWatchlistSymbol}
       />
     </div>
   );

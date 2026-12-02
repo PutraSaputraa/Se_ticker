@@ -144,7 +144,6 @@
   font-variant-numeric: tabular-nums;
 }
 .consolidation-filter-summary button { min-height: var(--touch-size); color: var(--action-text); }
-.consolidation-watch-feedback { justify-self: start; }
 
 .consolidation-list {
   display: grid;

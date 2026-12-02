@@ -13,7 +13,6 @@ import {
   validCount,
 } from '../consolidationView.js';
 import useTranslation from '../useTranslation.js';
-import { hasWatchlistCategory, watchlistCategories } from '../watchlist.js';
 import ConsolidationAnalysis from './ConsolidationAnalysis.jsx';
 import {
   ConsolidationHelp, ConsolidationZones, LocationBadge, SessionTime,
@@ -122,7 +121,7 @@ function RangePosition({ position }) {
   );
 }
 
-function ConsolidationCard({ row, timeframe, watchlistEntry, saving, disabled, onAdd, onInspect }) {
+function ConsolidationCard({ row, timeframe, watchlistEntry, watch, onInspect }) {
   const { t } = useTranslation();
   const { pick, position } = row;
   const { symbol } = pick;
@@ -135,8 +134,7 @@ function ConsolidationCard({ row, timeframe, watchlistEntry, saving, disabled, o
           {pick.name && <p className="research-company">{pick.name}</p>}
           {pick.universe && <p className="consolidation-muted">{t(pick.universe)}</p>}
         </div>
-        <ScannerWatchAction symbol={symbol} entry={watchlistEntry} category={watchCategory}
-          disabled={disabled} saving={saving} onAdd={onAdd} />
+        <ScannerWatchAction symbol={symbol} entry={watchlistEntry} category={watchCategory} watch={watch} />
       </div>
       <div className="consolidation-price">
         <span>{t('Harga tutup acuan')}</span>
@@ -160,14 +158,12 @@ function ConsolidationCard({ row, timeframe, watchlistEntry, saving, disabled, o
   );
 }
 
-export default function ConsolidationResults({ result, stale, watched, disabled, onAdd }) {
+export default function ConsolidationResults({ result, stale, watched, watch }) {
   const { t } = useTranslation();
   const picks = Array.isArray(result.results) ? result.results : noResults;
   const [location, setLocation] = useState('all');
   const [sort, setSort] = useState('default');
   const [selection, setSelection] = useState(null);
-  const [watchRequest, setWatchRequest] = useState(null);
-  const adding = useRef(false);
   const title = useRef(null);
   const resetTarget = useRef(null);
   const candidates = useMemo(() => picks
@@ -177,32 +173,10 @@ export default function ConsolidationResults({ result, stale, watched, disabled,
   const activeLocation = hasOutside || location !== 'outside' ? location : 'all';
   const visible = useMemo(() => selectConsolidationCandidates(candidates, activeLocation, sort), [candidates, activeLocation, sort]);
   const canReset = activeLocation !== 'all' || sort !== 'default';
-  const isWatching = symbol => hasWatchlistCategory(watched.get(symbol), watchCategory);
-  const syncing = watchRequest?.status === 'saved' && !isWatching(watchRequest.symbol);
 
   useEffect(() => {
     if (activeLocation !== location) setLocation(activeLocation);
   }, [location, activeLocation]);
-
-  useEffect(() => {
-    if (watchRequest?.status !== 'saved') return;
-    const timer = window.setTimeout(() => setWatchRequest(null), 3500);
-    return () => window.clearTimeout(timer);
-  }, [watchRequest]);
-
-  async function addWatch(symbol) {
-    if (disabled || adding.current || isWatching(symbol) || (syncing && watchRequest.symbol === symbol)) return;
-    adding.current = true;
-    setWatchRequest({ symbol, status: 'pending' });
-    try {
-      const saved = await onAdd(symbol, watchCategory);
-      setWatchRequest({ symbol, status: saved ? 'saved' : 'error' });
-    } catch {
-      setWatchRequest({ symbol, status: 'error' });
-    } finally {
-      adding.current = false;
-    }
-  }
 
   function closeAnalysis() {
     const source = selection?.trigger;
@@ -237,12 +211,6 @@ export default function ConsolidationResults({ result, stale, watched, disabled,
           </div>
         </div>
       )}
-      {watchRequest && watchRequest.status !== 'pending' && (
-        <p className="research-sync consolidation-watch-feedback" data-state={watchRequest.status} role={watchRequest.status === 'error' ? 'alert' : 'status'}>
-          {t(watchRequest.status === 'saved' ? '{0} ditambahkan ke kategori {1}.' : '{0} gagal ditambahkan ke kategori {1}. Coba lagi.',
-            watchRequest.symbol, t(watchlistCategories[watchCategory]))}
-        </p>
-      )}
       {picks.length > candidates.length && <p className="consolidation-muted">
         {t('{0} hasil belum memiliki kode ticker yang dapat ditampilkan.', countFormat.format(picks.length - candidates.length))}
       </p>}
@@ -250,9 +218,7 @@ export default function ConsolidationResults({ result, stale, watched, disabled,
         <ul className="consolidation-list" role="list" aria-label={t('Kandidat konsolidasi')}>
           {visible.map((row) => (
             <ConsolidationCard key={row.pick.symbol} row={row} timeframe={result.timeframe}
-              watchlistEntry={watched.get(row.pick.symbol)} disabled={disabled}
-              saving={watchRequest?.symbol === row.pick.symbol && (watchRequest.status === 'pending' || syncing)}
-              onAdd={addWatch} onInspect={setSelection} />
+              watchlistEntry={watched.get(row.pick.symbol)} watch={watch} onInspect={setSelection} />
           ))}
         </ul>
       ) : <p className="research-empty">

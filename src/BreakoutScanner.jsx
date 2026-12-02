@@ -13,12 +13,21 @@ import ResearchRequestStatus, { ResearchProgress } from './components/ResearchRe
 import UpdatedValue from './components/UpdatedValue.jsx';
 import { formatDateCompact, formatPct } from './format.js';
 import { consolidationTimeframes } from './consolidationView.js';
+import { hasWatchlistCategory, watchlistCategories } from './watchlist.js';
 
 import { requestScanResult, requestScanStop } from './scanRequest.js';
 const { volumeMinRatio, volumeLookback } = defaultBreakoutParams;
 const ratioFormat = localizedNumberFormat({ maximumFractionDigits: 2 });
 const countFormat = localizedNumberFormat();
 const percentFormat = localizedNumberFormat({ style: 'percent' });
+const watchAddedMessages = {
+  saved: '{0} ditambahkan ke kategori {1}.',
+  error: '{0} gagal ditambahkan ke kategori {1}. Coba lagi.',
+};
+const watchRemovedMessages = {
+  saved: 'Pantauan {0} di kategori {1} dibatalkan.',
+  error: 'Pantauan {0} di kategori {1} gagal dibatalkan. Coba lagi.',
+};
 
 const regions = [
   { value: 'auto', label: 'Semua bursa' },
@@ -93,7 +102,7 @@ function ScanResistance({ pick, formatPrice }) {
   );
 }
 
-function ScanTable({ results, watched, disabled, onAdd, formatPrice, volumeScale }) {
+function ScanTable({ results, watched, watch, formatPrice, volumeScale }) {
   const { t } = useTranslation();
   return (
     <TableScroll className="research-table-scroll" label={t("Tabel hasil scan matematis")}>
@@ -133,8 +142,7 @@ function ScanTable({ results, watched, disabled, onAdd, formatPrice, volumeScale
               </td>
               <td>{pick.date ? <time dateTime={pick.date}>{formatDateCompact(pick.date)}</time> : t("Tidak tersedia")}</td>
               <td className="num">
-                <WatchAction symbol={pick.symbol} entry={watched.get(pick.symbol)} category="quantitative"
-                  disabled={disabled} onAdd={onAdd} />
+                <WatchAction symbol={pick.symbol} entry={watched.get(pick.symbol)} category="quantitative" watch={watch} />
               </td>
             </tr>
           ))}
@@ -144,7 +152,7 @@ function ScanTable({ results, watched, disabled, onAdd, formatPrice, volumeScale
   );
 }
 
-function ScanListItem({ pick, watchlistEntry, disabled, onAdd, formatPrice, formatDate, volumeScale }) {
+function ScanListItem({ pick, watchlistEntry, watch, formatPrice, formatDate, volumeScale }) {
   const { t } = useTranslation();
   return (
     <li className="scan-list-item">
@@ -182,14 +190,13 @@ function ScanListItem({ pick, watchlistEntry, disabled, onAdd, formatPrice, form
           {pick.universe && <div><dt>{t("Cakupan")}</dt><dd>{t(pick.universe)}</dd></div>}
         </dl>
         {pick.aiNote && <p className="research-scan-note"><strong>{t("Catatan AI")}</strong><br />{pick.aiNote}</p>}
-        <WatchAction symbol={pick.symbol} entry={watchlistEntry} category="quantitative"
-          disabled={disabled} onAdd={onAdd} />
+        <WatchAction symbol={pick.symbol} entry={watchlistEntry} category="quantitative" watch={watch} />
       </details>
     </li>
   );
 }
 
-function ScanResults({ results, watched, disabled, onAdd, formatPrice, formatDate }) {
+function ScanResults({ results, watched, watch, formatPrice, formatDate }) {
   const { t } = useTranslation();
   const volumeScale = results.reduce((max, { volumeRatio }) => (
     Number.isFinite(volumeRatio) ? Math.max(max, volumeRatio) : max
@@ -205,8 +212,7 @@ function ScanResults({ results, watched, disabled, onAdd, formatPrice, formatDat
         <ScanTable
           results={results}
           watched={watched}
-          disabled={disabled}
-          onAdd={onAdd}
+          watch={watch}
           formatPrice={formatPrice}
           volumeScale={volumeScale}
         />
@@ -217,8 +223,7 @@ function ScanResults({ results, watched, disabled, onAdd, formatPrice, formatDat
             key={pick.symbol}
             pick={pick}
             watchlistEntry={watched.get(pick.symbol)}
-            disabled={disabled}
-            onAdd={onAdd}
+            watch={watch}
             formatPrice={formatPrice}
             formatDate={formatDate}
             volumeScale={volumeScale}
@@ -257,7 +262,7 @@ function ScanResultHeading({ title, results, scope, formatDate }) {
   );
 }
 
-export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPrice, formatDate }) {
+export default function BreakoutScanner({ watchlist, onWatchChange, disabled, formatPrice, formatDate }) {
   const { t, language } = useTranslation();
   const [mode, setMode] = useState('scan');
   const [stockRegion, setStockRegion] = useState('auto');
@@ -267,6 +272,8 @@ export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPric
   const [crossMethod, setCrossMethod] = useState('SMA');
   const [request, setRequest] = useState({ status: 'idle' });
   const [lastResult, setLastResult] = useState(null);
+  const [watchRequest, setWatchRequest] = useState(null);
+  const changingWatch = useRef(false);
   const activeScan = useRef(null);
   const submitButton = useRef(null);
   const stopButton = useRef(null);
@@ -278,11 +285,37 @@ export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPric
   const timeframes = isCross ? goldenCrossTimeframes : consolidationTimeframes;
   const usesTimeframe = isConsolidation || isCross;
   const timeframe = isCross ? crossTimeframe : consolidationTimeframe;
+  const watched = useMemo(() => new Map(watchlist.map((entry) => [entry.symbol, entry])), [watchlist]);
+  const syncingWatch = watchRequest?.status === 'saved'
+    && hasWatchlistCategory(watched.get(watchRequest.symbol), watchRequest.category) !== watchRequest.watching;
+  const watchPending = watchRequest?.status === 'pending' || syncingWatch;
+  const watch = { disabled: disabled || watchPending, pending: watchPending ? watchRequest : null, change: changeWatch };
+  const watchMessages = watchRequest?.watching ? watchAddedMessages : watchRemovedMessages;
 
   useEffect(() => () => {
     activeScan.current?.controller.abort();
     activeScan.current = null;
   }, []);
+
+  useEffect(() => {
+    if (watchRequest?.status !== 'saved') return;
+    const timer = window.setTimeout(() => setWatchRequest(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [watchRequest]);
+
+  async function changeWatch(symbol, category, watching) {
+    if (watch.disabled || changingWatch.current) return;
+    changingWatch.current = true;
+    setWatchRequest({ symbol, category, watching, status: 'pending' });
+    try {
+      const saved = await onWatchChange(symbol, category, watching);
+      setWatchRequest({ symbol, category, watching, status: saved ? 'saved' : 'error' });
+    } catch {
+      setWatchRequest({ symbol, category, watching, status: 'error' });
+    } finally {
+      changingWatch.current = false;
+    }
+  }
 
   async function sendStop(scan) {
     try {
@@ -386,7 +419,6 @@ export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPric
     setRequest({ status: 'idle' });
   }
 
-  const watched = useMemo(() => new Map(watchlist.map((entry) => [entry.symbol, entry])), [watchlist]);
   const finished = request.status === 'success';
   const scopeMatches = lastResult?.region === region && (!usesTimeframe || lastResult?.timeframe === timeframe);
   const result = lastResult?.mode === mode && scopeMatches ? lastResult.data : null;
@@ -513,15 +545,21 @@ export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPric
         )}
       </section>
 
+      {result && watchRequest && watchRequest.status !== 'pending' && (
+        <p className="research-sync scanner-watch-feedback" data-state={watchRequest.status}
+          role={watchRequest.status === 'error' ? 'alert' : 'status'}>
+          {t(watchMessages[watchRequest.status], watchRequest.symbol, t(watchlistCategories[watchRequest.category]))}
+        </p>
+      )}
       {result && isConsolidation && (
-        <ConsolidationResults key={region + ':' + timeframe} result={result} stale={!finished} watched={watched} disabled={disabled} onAdd={onAdd} />
+        <ConsolidationResults key={region + ':' + timeframe} result={result} stale={!finished} watched={watched} watch={watch} />
       )}
       {result && isWedge && (
-        <FallingWedgeResults key={region} result={result} stale={!finished} watched={watched} disabled={disabled} onAdd={onAdd} />
+        <FallingWedgeResults key={region} result={result} stale={!finished} watched={watched} watch={watch} />
       )}
       {result && isCross && (
         <GoldenCrossResults result={result} method={crossMethod} onMethodChange={setCrossMethod}
-          stale={!finished} watched={watched} disabled={disabled} onAdd={onAdd} />
+          stale={!finished} watched={watched} watch={watch} />
       )}
       {result && mode === 'scan' && (
         <section className="research-panel recommend-panel" aria-labelledby="research-results-title">
@@ -543,8 +581,7 @@ export default function BreakoutScanner({ watchlist, onAdd, disabled, formatPric
             <ScanResults
               results={results}
               watched={watched}
-              disabled={disabled}
-              onAdd={onAdd}
+              watch={watch}
               formatPrice={formatPrice}
               formatDate={formatDate}
             />

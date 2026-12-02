@@ -6,6 +6,7 @@ import {
   normalizeWatchlist,
   removeSymbol,
   setPriceToWatch,
+  setScannerWatch,
   setWatchlistCategories,
   setWatchlistImage,
   setWatchlistNotes,
@@ -98,6 +99,32 @@ test('manual category edits preserve categories added after opening the editor',
   }]);
   assert.deepEqual(setWatchlistCategories(edited, 'AAPL', edited[0].categories, []), [{ symbol: 'AAPL', priceToWatch: 120 }]);
   assert.deepEqual(setWatchlistCategories([], 'AAPL', [], ['golden-cross']), []);
+});
+
+test('scanner undo removes a new entry after its last scan category is cleared', () => {
+  const initial = setScannerWatch([], 'CL', 'consolidation', true);
+  const multiple = setScannerWatch(initial, 'CL', 'golden-cross', true);
+  const reloaded = normalizeWatchlist(JSON.parse(JSON.stringify(multiple)));
+  const reduced = setScannerWatch(reloaded, 'CL', 'consolidation', false);
+  assert.deepEqual(reduced[0].categories, ['golden-cross']);
+  assert.equal(setScannerWatch(reduced, 'CL', 'consolidation', false), reduced);
+  assert.deepEqual(setScannerWatch(reduced, 'CL', 'golden-cross', false), []);
+});
+
+test('scanner undo keeps earlier watchlist entries and new entries with user data', () => {
+  const existing = normalizeWatchlist(['AAPL', { symbol: 'CL', categories: ['consolidation'] }]);
+  const watched = setScannerWatch(existing, 'AAPL', 'consolidation', true);
+  const restored = setScannerWatch(watched, 'AAPL', 'consolidation', false);
+  assert.deepEqual(restored, existing);
+  assert.deepEqual(setScannerWatch(restored, 'CL', 'consolidation', false), [
+    { symbol: 'AAPL', priceToWatch: null }, { symbol: 'CL', priceToWatch: null },
+  ]);
+
+  const added = setScannerWatch([], 'CL', 'consolidation', true);
+  const edited = setWatchlistNotes(setWatchlistImage(setPriceToWatch(added, 'CL', 100), 'CL', 'image-1'), 'CL', 'Pantau volume');
+  assert.deepEqual(setScannerWatch(edited, 'CL', 'consolidation', false), [
+    { symbol: 'CL', priceToWatch: 100, imageId: 'image-1', notes: 'Pantau volume' },
+  ]);
 });
 
 test('watchlist volume uses either verified session and leaves unavailable data unclassified', () => {

@@ -3,7 +3,7 @@ import { doc, getDocFromServer, onSnapshot } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { db } from './firestore.js';
 import { AccountChangeError, normalizeAccountData, updateAccountData } from './accountData.js';
-import { addSymbol, removeSymbol, setWatchlistCategories, setWatchlistImage, setWatchlistNotes } from './watchlist.js';
+import { addSymbol, removeSymbol, setScannerWatch, setWatchlistCategories, setWatchlistImage, setWatchlistNotes } from './watchlist.js';
 import { deleteWatchlistImage, uploadWatchlistImage } from './watchlistImage.js';
 
 function dataError(error) {
@@ -76,6 +76,10 @@ export default function useAccountData(uid) {
     return update((current) => ({ ...current, watchlist: addSymbol(current.watchlist, symbol, category) }));
   }
 
+  function setScannerWatchlistSymbol(symbol, category, watching) {
+    return update((current) => ({ ...current, watchlist: setScannerWatch(current.watchlist, symbol, category, watching) }));
+  }
+
   function saveWatchlistCategories(symbol, previous, selected) {
     return update((current) => {
       requireWatchlistEntry(current.watchlist, symbol);
@@ -143,6 +147,7 @@ export default function useAccountData(uid) {
     update,
     hasJournalTrade,
     addWatchlistSymbol,
+    setScannerWatchlistSymbol,
     saveWatchlistCategories,
     saveWatchlistNotes,
     saveWatchlistImage,

@@ -2,7 +2,7 @@ import { getLocale } from '../i18n.js';
 import useTranslation from '../useTranslation.js';
 import { useState } from 'react';
 import { formatPct, formatPrice } from '../format.js';
-import { getStage2Score } from '../stage2Score.js';
+import { getStage2Score, getTrendRuleStatus, trendRuleFields, trendRuleStatusLabels } from '../stage2Score.js';
 
 const statusMeta = {
   NOT_ELIGIBLE: { label: 'Belum memenuhi syarat', className: 'status--wait' },
@@ -13,24 +13,11 @@ const statusMeta = {
   BREAKOUT_LOW_VOLUME: { label: 'Breakout volume rendah', className: 'status--near' },
 };
 
-const ruleFields = {
-  'above-ma150-200': ['close', 'ma150', 'ma200'],
-  'ma150-above-ma200': ['ma150', 'ma200'],
-  'ma200-rising': ['ma200', 'ma200Prev'],
-  'ma50-above': ['ma50', 'ma150', 'ma200'],
-  'above-ma50': ['close', 'ma50'],
-  'above-low52': ['aboveLow52Pct', 'low52'],
-  'below-high52': ['belowHigh52Pct', 'high52'],
-  'rs-rating': ['rsRating'],
-};
-
 const trendValueLabels = {
   close: 'Tutup', ma50: 'MA50', ma150: 'MA150', ma200: 'MA200', ma200Prev: 'MA200 pembanding',
   low52: 'Terendah 52 minggu', high52: 'Tertinggi 52 minggu',
   aboveLow52Pct: 'Jarak dari terendah', belowHigh52Pct: 'Jarak dari tertinggi', rsRating: 'RS Rating',
 };
-
-const ruleStatus = { pass: 'Lolos', fail: 'Gagal', missing: 'Belum tersedia' };
 
 function formatTrendValue(field, value, currency) {
   if (field === 'rsRating') return value.toLocaleString(getLocale());
@@ -68,9 +55,9 @@ function TrendRules({ trendTemplate, currency }) {
       {rules.length > 0 ? (
         <ul className="stock-trend-rules">
           {rules.map((rule) => {
-            const fields = ruleFields[rule.key] ?? [];
+            const fields = trendRuleFields[rule.key] ?? [];
             const available = fields.filter((field) => Number.isFinite(values[field]));
-            const status = rule.passed ? 'pass' : available.length < fields.length ? 'missing' : 'fail';
+            const status = getTrendRuleStatus(rule, values);
             const evidence = available.map((field) => `${t(trendValueLabels[field])} ${formatTrendValue(field, values[field], currency)}`).join(' · ');
             return (
               <li key={rule.key}>
@@ -78,7 +65,7 @@ function TrendRules({ trendTemplate, currency }) {
                   <strong>{t(rule.label)}</strong>
                   {evidence && <small>{evidence}</small>}
                 </div>
-                <span className={`stock-rule-status stock-rule-status--${status}`}>{t(ruleStatus[status])}</span>
+                <span className={`stock-rule-status stock-rule-status--${status}`}>{t(trendRuleStatusLabels[status])}</span>
               </li>
             );
           })}

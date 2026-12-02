@@ -104,7 +104,7 @@ function CrossReference() {
   );
 }
 
-function CrossActions({ pick, watchlistEntry, disabled, onAdd, onInspect }) {
+function CrossActions({ pick, watchlistEntry, watch, onInspect }) {
   const { t } = useTranslation();
   const category = pick.signal === 'golden' ? 'golden-cross' : 'death-cross';
   return (
@@ -113,12 +113,12 @@ function CrossActions({ pick, watchlistEntry, disabled, onAdd, onInspect }) {
         onClick={event => onInspect({ pick, trigger: event.currentTarget })}>
         {t('Lihat grafik')}
       </button>
-      <ScannerWatchAction symbol={pick.symbol} entry={watchlistEntry} category={category} disabled={disabled} onAdd={onAdd} />
+      <ScannerWatchAction symbol={pick.symbol} entry={watchlistEntry} category={category} watch={watch} />
     </div>
   );
 }
 
-function CrossList({ method, title, picks, watched, disabled, onAdd, onInspect }) {
+function CrossList({ method, title, picks, watched, watch, onInspect }) {
   const { t } = useTranslation();
   return (
     <ul className="scan-list cross-list" role="list" aria-label={title}>
@@ -143,7 +143,7 @@ function CrossList({ method, title, picks, watched, disabled, onAdd, onInspect }
               <span>{t('Tanggal sinyal')}</span>
               <time dateTime={pick.date}>{formatDateCompact(pick.date)}</time>
             </div>
-            <CrossActions pick={pick} watchlistEntry={watched.get(pick.symbol)} disabled={disabled} onAdd={onAdd} onInspect={onInspect} />
+            <CrossActions pick={pick} watchlistEntry={watched.get(pick.symbol)} watch={watch} onInspect={onInspect} />
           </div>
         </li>
       ))}
@@ -151,7 +151,7 @@ function CrossList({ method, title, picks, watched, disabled, onAdd, onInspect }
   );
 }
 
-function CrossTable({ method, title, picks, watched, disabled, onAdd, onInspect }) {
+function CrossTable({ method, title, picks, watched, watch, onInspect }) {
   const { t } = useTranslation();
   return (
     <div className="scan-table-layout">
@@ -179,7 +179,7 @@ function CrossTable({ method, title, picks, watched, disabled, onAdd, onInspect 
                 <td className="num">{crossPrice(pick.fast, pick.currency, 4)}</td>
                 <td className="num">{crossPrice(pick.slow, pick.currency, 4)}</td>
                 <td className="num">
-                  <CrossActions pick={pick} watchlistEntry={watched.get(pick.symbol)} disabled={disabled} onAdd={onAdd} onInspect={onInspect} />
+                  <CrossActions pick={pick} watchlistEntry={watched.get(pick.symbol)} watch={watch} onInspect={onInspect} />
                 </td>
               </tr>
             ))}
@@ -190,7 +190,7 @@ function CrossTable({ method, title, picks, watched, disabled, onAdd, onInspect 
   );
 }
 
-function CrossGroup({ method, direction, picks, watched, disabled, onAdd, onInspect }) {
+function CrossGroup({ method, direction, picks, watched, watch, onInspect }) {
   const { t } = useTranslation();
   const id = useId();
   const title = `${method} ${t(direction.label)}`;
@@ -205,15 +205,15 @@ function CrossGroup({ method, direction, picks, watched, disabled, onAdd, onInsp
       </header>
       {picks.length > 0 ? (
         <>
-          <CrossTable method={method} title={title} picks={picks} watched={watched} disabled={disabled} onAdd={onAdd} onInspect={onInspect} />
-          <CrossList method={method} title={title} picks={picks} watched={watched} disabled={disabled} onAdd={onAdd} onInspect={onInspect} />
+          <CrossTable method={method} title={title} picks={picks} watched={watched} watch={watch} onInspect={onInspect} />
+          <CrossList method={method} title={title} picks={picks} watched={watched} watch={watch} onInspect={onInspect} />
         </>
       ) : <p className="cross-empty">{t('Belum ada sinyal pada candle terakhir yang sudah tutup.')}</p>}
     </section>
   );
 }
 
-export default function GoldenCrossResults({ result, method, onMethodChange, stale, watched, disabled, onAdd }) {
+export default function GoldenCrossResults({ result, method, onMethodChange, stale, watched, watch }) {
   const { t } = useTranslation();
   const [selection, setSelection] = useState(null);
   const title = useRef(null);
@@ -248,7 +248,7 @@ export default function GoldenCrossResults({ result, method, onMethodChange, sta
         <p className="research-empty">{t('Data harga belum cukup. Pemindaian membutuhkan minimal 201 candle yang sudah tutup per aset.')}</p>
       ) : directions.map(direction => (
         <CrossGroup key={direction.signal} method={method} direction={direction}
-          picks={picks.filter(pick => pick.signal === direction.signal)} watched={watched} disabled={disabled} onAdd={onAdd} onInspect={setSelection} />
+          picks={picks.filter(pick => pick.signal === direction.signal)} watched={watched} watch={watch} onInspect={setSelection} />
       ))}
       <CrossReference />
       {selection && <CrossAnalysis pick={selection.pick} timeframe={result.timeframe} isCrypto={result.region === 'crypto'} onClose={closeAnalysis} />}

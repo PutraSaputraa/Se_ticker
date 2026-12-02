@@ -29,12 +29,15 @@ function normalizeEntry(entry) {
     const notes = typeof entry.notes === 'string' ? entry.notes.slice(0, maxWatchlistNotesLength).trim() : '';
     const imageId = typeof entry.imageId === 'string' && imageIdPattern.test(entry.imageId) ? entry.imageId : null;
     const categories = Array.isArray(entry.categories) ? categoryIds.filter(category => entry.categories.includes(category)) : [];
+    const scannerOnly = entry.scannerOnly === true && categories.length > 0
+      && priceToWatch === null && rating === null && !notes && !imageId;
     return {
       symbol, priceToWatch,
       ...(rating !== null && { rating }),
       ...(notes && { notes }),
       ...(imageId && { imageId }),
       ...(categories.length > 0 && { categories }),
+      ...(scannerOnly && { scannerOnly }),
     };
   }
   return null;
@@ -87,6 +90,19 @@ export function addSymbol(list, symbol, category) {
 
 export function removeSymbol(list, symbol) {
   return list.filter((entry) => entry.symbol !== symbol);
+}
+
+export function setScannerWatch(list, symbol, category, watching) {
+  if (!categoryIds.includes(category)) return list;
+  const entry = list.find((item) => item.symbol === symbol);
+  if (watching) {
+    if (entry) return addSymbol(list, symbol, category);
+    return [...list, { symbol, priceToWatch: null, categories: [category], scannerOnly: true }];
+  }
+  if (!hasWatchlistCategory(entry, category)) return list;
+  // Unknown origin on older entries is treated as a manually saved watch.
+  if (entry.categories.length === 1 && normalizeEntry(entry)?.scannerOnly) return removeSymbol(list, symbol);
+  return setWatchlistCategories(list, symbol, [category], []);
 }
 
 export function setPriceToWatch(list, symbol, priceToWatch) {
