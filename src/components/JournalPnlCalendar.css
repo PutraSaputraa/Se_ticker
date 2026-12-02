@@ -54,8 +54,6 @@
 .journal-calendar [data-tone="gain"] { color: color-mix(in srgb, var(--positive) 84%, var(--text)); }
 .journal-calendar [data-tone="loss"] { color: var(--negative); }
 .journal-calendar [data-tone="flat"] { color: var(--text); }
-.journal-calendar-grid [data-tone="gain"] { background: color-mix(in srgb, var(--positive) 12%, var(--surface)); }
-.journal-calendar-grid [data-tone="loss"] { background: color-mix(in srgb, var(--negative) 12%, var(--surface)); }
 
 .journal-calendar-day {
   display: flex;
@@ -103,3 +101,18 @@ button.journal-calendar-day { cursor: pointer; }
 }
 .journal-calendar-records li + li { border-top: 1px solid var(--border); }
 .journal-calendar-records li span { display: block; color: var(--muted); }
+.journal-calendar-grid td[data-tone="gain"] { background: color-mix(in srgb, var(--positive) var(--calendar-heat, 14%), var(--surface)); }
+.journal-calendar-grid td[data-tone="loss"] { background: color-mix(in srgb, var(--negative) var(--calendar-heat, 14%), var(--surface)); }
+.journal-calendar-grid td[data-tone="flat"] { background: var(--surface-tint); }
+.journal-calendar-grid td[data-tone] { color: var(--text); }
+.journal-calendar-count { font-size: 0.7rem; }
+.journal-calendar-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 0.8125rem; }
+.journal-calendar-legend li { display: flex; gap: 0.35rem; align-items: center; }
+.journal-calendar-legend li::before { content: ""; width: 0.65rem; height: 0.65rem; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); }
+.journal-calendar-legend li[data-tone="gain"]::before { background: var(--positive-soft); border-color: var(--positive); }
+.journal-calendar-legend li[data-tone="loss"]::before { background: var(--negative-soft); border-color: var(--negative); }
+.journal-calendar-legend li[data-tone="flat"]::before { background: var(--surface-tint); border-color: var(--muted); }
+.journal-calendar-selection { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.journal-calendar-selection dt { color: var(--muted); font-size: 0.8125rem; }
+.journal-calendar-selection dd { font-weight: 650; }
+@media (max-width: 58rem) { .journal-calendar-count { display: none; } }

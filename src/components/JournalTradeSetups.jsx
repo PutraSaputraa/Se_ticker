@@ -6,10 +6,12 @@ import { calculateLevels, levelPrecision, validateLevels } from '../journalLevel
 import { journalSetupMarkets, journalSetupTimeframes } from '../journalSetups.js';
 import { normalizeTicker } from '../tickers.js';
 import { fetchJournalQuote } from '../useJournalQuotes.js';
-import useJournalSetups from '../useJournalSetups.js';
 import { parseWalletUsd } from '../wallet.js';
-import { ExitPlanFields, LeverageFields, PriceField } from './JournalOrderFields.jsx';
+import { formatJournalPrice, quoteTimeFormat } from '../journalPresentation.js';
+import { ExitPlanFields, JournalDirection, LeverageFields, PriceField } from './JournalOrderFields.jsx';
+import JournalDialog from './JournalDialog.jsx';
 import TickerField from './TickerField.jsx';
+import WorkspaceIcon from './WorkspaceIcon.jsx';
 
 function emptySetup() {
   return {
@@ -31,19 +33,21 @@ function emptySetup() {
   };
 }
 
-function PendingSetup({ item, availableCents, disabled, onCancel }) {
+export function PendingSetup({ item, availableCents, disabled, onCancel, quote, preview }) {
   const { t } = useTranslation();
   const { pair, market, date, side, type, timeframe, setup, thesis, positionCents, quoteCurrency, triggerAbove,
     limitPrice, stopLoss, takeProfit, leverage = 1 } = item;
   const marginUsd = positionCents / 100;
   const waitingForBalance = availableCents != null && positionCents > availableCents;
   const formatLevel = (value) => formatPrice(value, quoteCurrency, levelPrecision);
+  const last = quote?.currency === quoteCurrency ? quote.price : null;
+  const createdAt = item.createdAt?.toMillis?.();
   return (
     <li className="journal-pending-setup">
       <div className="journal-section-header">
         <div>
           <h3>{pair} <span className={`journal-badge journal-badge--${side}`}>{t(journalSides[side].label)}</span></h3>
-          <p className="journal-help">{t(journalSetupMarkets[market])} · {t(journalTypes[type])} · {timeframe} · {formatDate(date)}</p>
+          <p className="journal-help">{setup} · {t(journalTypes[type])} · {timeframe}</p>
         </div>
         <span className={`journal-badge journal-badge--${waitingForBalance ? 'loss' : 'be'}`}>
           {waitingForBalance ? t("Menunggu saldo") : t("Menunggu harga")}
@@ -51,34 +55,38 @@ function PendingSetup({ item, availableCents, disabled, onCancel }) {
       </div>
       <dl className="journal-pending-levels">
         <div><dt>{t("Limit Price")}</dt><dd>{triggerAbove ? '≥ ' : '≤ '}{formatLevel(limitPrice)}</dd></div>
-        <div><dt>{t("Stop Loss")}</dt><dd>{formatLevel(stopLoss)}</dd></div>
-        <div><dt>{t("Take Profit")}</dt><dd>{formatLevel(takeProfit)}</dd></div>
+        {last != null && <div><dt>{t('Harga terbaru')}</dt><dd>{formatJournalPrice(last, quoteCurrency, levelPrecision)}</dd></div>}
         <div>
           <dt>{t("Nilai posisi")}</dt>
           <dd>{formatPrice(marginUsd * leverage, 'USD')}</dd>
           {leverage > 1 && <small className="journal-trade-note">{t("Margin")} {formatPrice(marginUsd, 'USD')} · {leverage}×</small>}
         </div>
       </dl>
-      <div className="journal-section-header">
-        <div>
-          <strong>{setup}</strong>
-          {thesis && <p className="journal-help journal-position-notes">{thesis}</p>}
-        </div>
-        <button type="button" className="journal-secondary-button" disabled={disabled}
-          aria-label={t("Batalkan setup {0}", pair)} onClick={onCancel}>{t("Batalkan setup")}</button>
-      </div>
+      {!preview && <details className="journal-setup-details">
+        <summary>{t('Rincian')}</summary>
+        <p className="journal-help">{t(journalSetupMarkets[market])} · {formatDate(date)}
+          {Number.isFinite(createdAt) && ' · ' + t('Dibuat {0}', quoteTimeFormat.format(createdAt))}
+        </p>
+        <dl className="journal-pending-levels">
+          <div><dt>{t('Stop Loss')}</dt><dd>{formatLevel(stopLoss)}</dd></div>
+          <div><dt>{t('Take Profit')}</dt><dd>{formatLevel(takeProfit)}</dd></div>
+        </dl>
+        {thesis && <p className="journal-help journal-position-notes">{thesis}</p>}
+        <button type="button" className="journal-secondary-button journal-danger-button" disabled={disabled}
+          aria-label={t('Batalkan setup {0}', pair)} onClick={onCancel}>{t('Batalkan setup')}</button>
+      </details>}
     </li>
   );
 }
 
-export default function JournalTradeSetups({ uid, knownTickers, availableCents, disabled }) {
+export default function JournalTradeSetups({ manager, knownTickers, availableCents, disabled, editing, setEditing, quotes }) {
   const { t } = useTranslation();
-  const { setups, loading, failed, save, cancel } = useJournalSetups(uid);
+  const { setups, loading, failed, save, cancel } = manager;
   const [draft, setDraft] = useState(emptySetup);
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const action = useRef(false);
+  const addButton = useRef(null);
   const levels = calculateLevels(draft);
   const locked = busy || disabled;
 
@@ -102,6 +110,11 @@ export default function JournalTradeSetups({ uid, knownTickers, availableCents, 
       action.current = false;
       setBusy(false);
     }
+  }
+
+  function closeEditor() {
+    setEditing(false);
+    requestAnimationFrame(() => addButton.current?.focus({ preventScroll: true }));
   }
 
   function handleSave(event) {
@@ -143,7 +156,7 @@ export default function JournalTradeSetups({ uid, knownTickers, availableCents, 
         throw new Error('Setup gagal disimpan. Periksa koneksi atau coba lagi.');
       }
       setDraft(emptySetup());
-      setEditing(false);
+      closeEditor();
       return 'Setup sudah disimpan.';
     });
   }
@@ -163,18 +176,18 @@ export default function JournalTradeSetups({ uid, knownTickers, availableCents, 
     <section id="journal-setups" className="journal-section" aria-labelledby="journal-setups-title">
       <div className="journal-section-header">
         <div>
-          <h2 id="journal-setups-title" tabIndex={-1}>{t("Trade Setup / Pending Order")}</h2>
+          <h2 id="journal-setups-title" tabIndex={-1}>{t('Trade Setups')} <span className="journal-count">{setups.length}</span></h2>
           <p className="journal-help">{t("Kuotasi Yahoo Finance diperiksa di latar belakang. Posisi tercatat otomatis saat harga mencapai atau melewati batas dan saldo wallet cukup.")}</p>
         </div>
-        <button type="button" className={editing ? 'journal-secondary-button' : 'scan-button'} disabled={locked}
-          aria-expanded={editing} aria-controls={editing ? 'journal-setup-form' : undefined}
-          onClick={() => { setEditing(!editing); setFeedback(null); }}>
-          {editing ? t("Tutup form") : t("Tambah setup")}
+        <button type="button" className="scan-button" ref={addButton} disabled={locked} aria-haspopup="dialog"
+          onClick={() => { setEditing(true); setFeedback(null); }}>
+          <WorkspaceIcon name="plus" size={16} />{t('Tambah setup')}
         </button>
       </div>
 
       {editing && (
-        <form id="journal-setup-form" className="journal-form journal-setup-form" onSubmit={handleSave}>
+        <JournalDialog variant="drawer" title={t('Tambah setup')} busy={busy} onClose={closeEditor} onSubmit={handleSave}
+          action={<button type="submit" className="scan-button" disabled={locked}>{t(busy ? 'Menyimpan…' : 'Simpan setup')}</button>}>
           <div className="journal-form-groups">
             <fieldset className="journal-form-group">
               <legend>{t("Rincian setup")}</legend>
@@ -193,10 +206,7 @@ export default function JournalTradeSetups({ uid, knownTickers, availableCents, 
                     {journalSetupTimeframes.map((value) => <option key={value} value={value}>{value}</option>)}
                   </select>
                 </label>
-                <label>{t("Direction")}<select value={draft.side} onChange={(event) => setField('side', event.target.value)} disabled={locked}>
-                    {Object.entries(journalSides).map(([value, { label }]) => <option key={value} value={value}>{t(label)}</option>)}
-                  </select>
-                </label>
+                <JournalDirection value={draft.side} onChange={(value) => setField('side', value)} disabled={locked} />
                 <label>{t("Type")}<select value={draft.type} onChange={(event) => setField('type', event.target.value)} disabled={locked}>
                     {Object.entries(journalTypes).map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
                   </select>
@@ -228,20 +238,21 @@ export default function JournalTradeSetups({ uid, knownTickers, availableCents, 
               <p id="journal-setup-level-note" className="journal-help">{t("Limit Price menjadi batas harga turun atau naik, tergantung kuotasi saat setup disimpan. SL otomatis memakai Limit Price sebagai dasar. Semua level memakai mata uang ticker.")}</p>
             </fieldset>
           </div>
-          <div className="journal-actions">
-            <button type="submit" className="scan-button" disabled={locked}>{busy ? t("Menyimpan…") : t("Simpan setup")}</button>
-          </div>
-        </form>
+          {feedback?.error && <p className="journal-feedback journal-feedback--error" role="alert">{t(feedback.message)}</p>}
+        </JournalDialog>
       )}
 
-      {feedback && <p className={`journal-feedback journal-feedback--${feedback.error ? 'error' : 'success'}`}
+      {!editing && feedback && <p className={`journal-feedback journal-feedback--${feedback.error ? 'error' : 'success'}`}
         role={feedback.error ? 'alert' : 'status'}>{t(feedback.message)}</p>}
       {failed && <p className="journal-feedback journal-feedback--error" role="alert">{t("Daftar setup gagal dimuat. Muat ulang Jurnal.")}</p>}
       {loading && <p className="journal-help" role="status">{t("Memuat setup…")}</p>}
-      {!failed && !loading && setups.length === 0 && <p className="journal-empty">{t("Belum ada setup yang menunggu.")}</p>}
+      {!failed && !loading && setups.length === 0 && <div className="journal-empty journal-list-status">
+        <WorkspaceIcon name="journal" size={19} /><div><strong>{t('Belum ada setup yang menunggu.')}</strong>
+          <p>{t('Tambah setup untuk memantau rencana masuk.')}</p></div>
+      </div>}
       {setups.length > 0 && (
         <ul className="journal-pending-setups">
-          {setups.map((item) => <PendingSetup key={item.id} item={item} availableCents={availableCents}
+          {setups.map((item) => <PendingSetup key={item.id} item={item} availableCents={availableCents} quote={quotes[item.pair]?.quote}
             disabled={locked} onCancel={() => handleCancel(item)} />)}
         </ul>
       )}

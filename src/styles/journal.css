@@ -9,7 +9,6 @@
 .journal-page .trend--up { color: color-mix(in srgb, var(--positive) 88%, var(--text)); }
 
 .journal-page-header,
-.journal-entry-header,
 .journal-section-header {
   display: flex;
   flex-wrap: wrap;
@@ -36,36 +35,8 @@
     background: transparent;
     box-shadow: none;
   }
-  .journal-section-nav .journal-jump-links { scrollbar-width: none; }
-  .journal-jump-links a:focus-visible { outline-offset: -3px; }
 }
 
-.journal-section-nav {
-  position: sticky;
-  z-index: 4;
-  inset-block-start: var(--header-height);
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.journal-jump-links {
-  display: flex;
-  gap: 0.3rem;
-  padding: 0.3rem;
-  overflow-x: auto;
-}
-
-.journal-jump-links a {
-  flex: none;
-  white-space: nowrap;
-  transition: background-color var(--motion-nav) var(--motion-ease),
-    border-color var(--motion-standard) var(--motion-ease),
-    color var(--motion-standard) var(--motion-ease);
-}
-
-.journal-jump-links a,
 .journal-secondary-button {
   display: inline-flex;
   align-items: center;
@@ -83,7 +54,6 @@
   text-decoration: none;
 }
 
-.journal-jump-links a:hover,
 .journal-secondary-button:hover:not(:disabled),
 .journal-secondary-button:active:not(:disabled) {
   border-color: var(--action-text);
@@ -91,26 +61,14 @@
   color: var(--action-text);
 }
 
-.journal-jump-links a:not([aria-current="location"], :hover) {
-  border-color: transparent;
-  color: var(--muted);
-}
-
-.journal-jump-links a[aria-current="location"] {
-  border-color: var(--action-text);
-  background: var(--workspace-action-soft);
-  color: var(--action-text);
-  box-shadow: inset 0 -2px 0 var(--action-text);
-}
-
 .journal-section {
   display: grid;
   gap: var(--workspace-card-gap);
-  scroll-margin-block-start: var(--journal-nav-height, 0px);
+  scroll-margin-block-start: 3.45rem;
 }
 
 .journal-section :where(a, button, input, select, textarea, summary, [tabindex]) {
-  scroll-margin-block-start: var(--journal-nav-height, 0px);
+  scroll-margin-block-start: 3.45rem;
 }
 
 .journal-section :is(h2, h3)[tabindex="-1"]:focus-visible {
@@ -204,30 +162,7 @@
   font-size: 0.8125rem;
 }
 
-.journal-wallet-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.55rem 0.75rem;
-}
-
-.journal-wallet-form label { flex: 0 1 16rem; }
 .journal-wallet-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; }
-.journal-wallet-history { min-width: 27rem; }
-
-.journal-entry {
-  gap: 0;
-  padding: 0;
-}
-
-.journal-entry-header {
-  padding: var(--workspace-card-padding);
-  border-bottom: 1px solid var(--border);
-  border-start-start-radius: calc(var(--workspace-card-radius) - 1px);
-  border-start-end-radius: calc(var(--workspace-card-radius) - 1px);
-  background: var(--surface-heading);
-}
-
 .journal-account-context {
   display: flex;
   flex-wrap: wrap;
@@ -299,15 +234,6 @@
 }
 
 .journal-leverage-fields .journal-help { margin: 0; }
-
-@container (min-width: 47rem) {
-  .journal-entry .journal-leverage-fields {
-    max-width: none;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: end;
-  }
-  .journal-entry .journal-leverage-fields .journal-help { grid-column: 1 / -1; }
-}
 
 .journal-form label,
 .journal-chart-controls label {
@@ -634,9 +560,6 @@
 }
 
 .journal-stat-grid--secondary .metric-value { font-size: 1.025rem; }
-.journal-outcomes > :first-child { background: var(--surface-heading); }
-.journal-outcomes > :first-child .metric-value { font-size: clamp(1.45rem, 2.8cqi, 1.85rem); }
-
 .journal-performance {
   display: grid;
   gap: 0.875rem;
@@ -728,7 +651,7 @@
 .journal-pnl-plot {
   display: grid;
   grid-template-columns: minmax(2rem, max-content) minmax(0, 1fr);
-  grid-template-rows: clamp(8.5rem, 20cqi, 13rem) auto auto;
+  grid-template-rows: var(--journal-plot-height, clamp(10rem, 24cqi, 16rem)) auto auto;
   gap: 0.35rem 0.65rem;
   min-width: 0;
   padding: 0.85rem 0.7rem 0.55rem;
@@ -961,42 +884,13 @@
   line-height: 1.4;
 }
 
-.journal-note-preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
 .journal-position-notes { white-space: pre-wrap; }
-
-.journal-quote-note {
-  min-width: 8rem;
-  max-width: 15rem;
-  white-space: normal;
-}
 
 .journal-row-actions {
   display: flex;
   justify-content: flex-end;
   align-items: center;
   gap: 0.4rem;
-}
-
-.journal-remove {
-  width: 2.75rem;
-  min-height: 2.75rem;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.125rem;
-  line-height: 1;
-}
-
-.journal-remove:hover:not(:disabled) {
-  background: var(--danger-soft);
-  color: var(--danger);
 }
 
 .journal-badge {
@@ -1007,16 +901,10 @@
   font-weight: 650;
 }
 
-.journal-badge--win { background: var(--positive-soft); color: color-mix(in srgb, var(--positive) 92%, var(--text)); }
 .journal-badge--loss { background: var(--negative-soft); color: var(--negative); }
 .journal-badge--be { background: var(--surface-tint); color: var(--muted); }
 .journal-badge--long { background: var(--workspace-action-soft); color: var(--action-text); }
 .journal-badge--short { background: var(--surface-tint); color: var(--text); }
-
-.journal-setup-form {
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-}
 
 .journal-setup-limit,
 .journal-setup-thesis { grid-column: 1 / -1; }
@@ -1064,7 +952,6 @@
   .journal-date-field,
   .journal-setup-field,
   .journal-notes-field { grid-column: 1 / -1; }
-  .journal-setup-form :is(.journal-ticker-field, .journal-setup-field) { grid-column: auto; }
   .journal-setup-position { grid-column: 1 / -1; }
   .journal-running-values,
   .journal-risk-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1075,6 +962,5 @@
 @container (max-width: 27rem) {
   .journal-wallet-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .journal-wallet-totals > :first-child { grid-column: 1 / -1; }
-  .journal-wallet-form label { flex-basis: 100%; }
   .journal-table :is(th, td) { padding-inline: 0.625rem; }
 }

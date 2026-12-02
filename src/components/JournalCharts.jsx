@@ -3,7 +3,9 @@ import useTranslation from '../useTranslation.js';
 import { useMemo, useState } from 'react';
 import { formatCompactNumber, formatDate, formatPnl, formatPrice, priceDecimals } from '../format.js';
 import { walletMovementLabels } from '../wallet.js';
+import JournalDialog from './JournalDialog.jsx';
 import TableScroll from './TableScroll.jsx';
+import WorkspaceIcon from './WorkspaceIcon.jsx';
 
 const sources = {
   daily: { label: 'PnL harian', detail: 'PnL per tanggal keluar. Catatan manual mengikuti tanggal yang dicatat.' },
@@ -12,6 +14,8 @@ const sources = {
   equityCents: { label: 'Ekuitas tercatat', detail: 'Saldo tersedia dan dana di posisi setelah setiap aktivitas wallet. Ekuitas ini mengikuti pembukuan jurnal.' },
 };
 const chartTypes = { bar: 'Batang', line: 'Garis waktu', area: 'Area' };
+const ranges = { week: '7H', month: '1B', quarter: '3B', half: '6B', all: 'Semua' };
+const rangeMonths = { month: 1, quarter: 3, half: 6 };
 const axisDateFormat = localizedDateFormat({
   day: 'numeric', month: 'short', year: '2-digit', timeZone: 'UTC',
 });
@@ -68,9 +72,8 @@ function pointLabel(point, isWallet) {
   return isWallet ? walletDateFormat.format(point.time) : formatDate(point.date);
 }
 
-function ChartPlot({ points, currency, source, type, isWallet }) {
+function ChartPlot({ points, currency, source, type, isWallet, selection, setSelection }) {
   const { t } = useTranslation();
-  const [selection, setSelection] = useState(null);
   const { ticks, y, baseline, barWidth, plotted, path, area, labels } = useMemo(
     () => plotGeometry(points, currency, source, type), [points, currency, source, type],
   );
@@ -111,7 +114,7 @@ function ChartPlot({ points, currency, source, type, isWallet }) {
           )
         )) : (
           <>
-            {type === 'area' && <path className="journal-pnl-area" d={area} />}
+            {(type === 'area' || (isWallet && type === 'line')) && <path className="journal-pnl-area" d={area} />}
             <path className="journal-pnl-line" d={path} vectorEffect="non-scaling-stroke" />
             {plotted.length <= 50 && plotted.map((point) => (
               <line key={point.key} className="journal-pnl-point" x1={point.x} x2={point.x + 0.01} y1={point.y} y2={point.y}
@@ -158,11 +161,24 @@ function chartPoints(days, history, source, isWallet) {
   });
 }
 
+function rangeStart(lastTime, range) {
+  const bound = new Date(lastTime);
+  if (range === 'week') return bound.setUTCDate(bound.getUTCDate() - 7);
+  const day = bound.getUTCDate();
+  bound.setUTCDate(1);
+  bound.setUTCMonth(bound.getUTCMonth() - rangeMonths[range]);
+  const lastDay = new Date(Date.UTC(bound.getUTCFullYear(), bound.getUTCMonth() + 1, 0)).getUTCDate();
+  return bound.setUTCDate(Math.min(day, lastDay));
+}
+
 export default function JournalCharts({ series, preferredCurrency, walletHistory, ready, readError }) {
   const { t } = useTranslation();
   const [selectedSource, setSource] = useState(null);
   const [selectedType, setType] = useState(null);
   const [selectedCurrency, setCurrency] = useState(null);
+  const [range, setRange] = useState('all');
+  const [expanded, setExpanded] = useState(false);
+  const [selection, setSelection] = useState(null);
   const source = selectedSource ?? (walletHistory.length > 0 ? 'availableCents' : 'daily');
   const type = selectedType ?? (source === 'daily' ? 'bar' : 'line');
   const isWallet = source === 'availableCents' || source === 'equityCents';
@@ -171,33 +187,55 @@ export default function JournalCharts({ series, preferredCurrency, walletHistory
     ?? series.find((item) => item.daily.length > 0)
     ?? series[0];
   const currency = isWallet ? 'USD' : selected?.currency;
-  const points = useMemo(() => chartPoints(selected?.daily ?? [], walletHistory, source, isWallet),
+  const allPoints = useMemo(() => chartPoints(selected?.daily ?? [], walletHistory, source, isWallet),
     [selected, walletHistory, source, isWallet]);
+  const points = useMemo(() => {
+    if (range === 'all' || allPoints.length === 0) return allPoints;
+    const from = rangeStart(allPoints.at(-1).time, range);
+    return allPoints.filter((point) => point.time >= from);
+  }, [allPoints, range]);
   const detailsLabel = t('Rincian {0} {1}', t(sources[source].label), currency ?? '');
   const showAvailable = source === 'equityCents';
+  const title = t(source === 'availableCents' ? 'Riwayat saldo tersedia' : source === 'equityCents' ? 'Riwayat ekuitas tercatat' : sources[source].label);
+  const chartTitle = title + (currency ? ' (' + currency + ')' : '');
+  const plot = points.length > 0 && <ChartPlot points={points} currency={currency} source={source} type={type} isWallet={isWallet}
+    selection={selection} setSelection={setSelection} />;
+
+  const controls = (
+    <div className="journal-chart-controls">
+      <label>{t("Data grafik")}<select value={source} disabled={!ready} onChange={(event) => { setSource(event.target.value); setType(null); setSelection(null); }}>
+          {Object.entries(sources).map(([key, { label }]) => <option key={key} value={key}>{t(label)}</option>)}
+        </select>
+      </label>
+      <label>{t("Tipe grafik")}<select value={type} disabled={!ready} onChange={(event) => setType(event.target.value)}>
+          {Object.entries(chartTypes).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
+        </select>
+      </label>
+      {!isWallet && series.length > 1 && (
+        <label>{t("Mata uang grafik")}<select value={currency} onChange={(event) => { setCurrency(event.target.value); setSelection(null); }}>
+            {series.map((item) => <option key={item.currency} value={item.currency}>{item.currency}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
 
   return (
     <section id="journal-charts" className="journal-section journal-charts" aria-labelledby="journal-chart-title">
-      <div>
-        <h3 id="journal-chart-title" tabIndex={-1}>{t("Grafik jurnal")}{currency ? ` (${currency})` : ''}</h3>
-        <p className="journal-help">{t(sources[source].detail)}</p>
-      </div>
-      <div className="journal-chart-controls">
-        <label>{t("Data grafik")}<select value={source} disabled={!ready} onChange={(event) => { setSource(event.target.value); setType(null); }}>
-            {Object.entries(sources).map(([key, { label }]) => <option key={key} value={key}>{t(label)}</option>)}
-          </select>
-        </label>
-        <label>{t("Tipe grafik")}<select value={type} disabled={!ready} onChange={(event) => setType(event.target.value)}>
-            {Object.entries(chartTypes).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
-          </select>
-        </label>
-        {!isWallet && series.length > 1 && (
-          <label>{t("Mata uang grafik")}<select value={currency} onChange={(event) => setCurrency(event.target.value)}>
-              {series.map((item) => <option key={item.currency} value={item.currency}>{item.currency}</option>)}
-            </select>
-          </label>
-        )}
-      </div>
+      <header className="journal-section-header">
+        <div>
+          <h3 id="journal-chart-title" tabIndex={-1}>{chartTitle}</h3>
+          {points.length > 0 && <strong className="journal-chart-value">{isWallet
+            ? formatPrice(points.at(-1).value, currency) : formatPnl(points.at(-1).value, currency)}</strong>}
+          <p className="journal-help">{t(sources[source].detail)}</p>
+        </div>
+        {points.length > 0 && <button type="button" className="journal-icon-button" aria-haspopup="dialog"
+          aria-label={t('Perbesar grafik')} onClick={() => setExpanded(true)}><WorkspaceIcon name="expand" size={18} /></button>}
+      </header>
+      {allPoints.length > 1 && <div className="journal-chart-ranges" role="group" aria-label={t('Rentang grafik')}>
+        {Object.entries(ranges).map(([key, label]) => <button key={key} type="button" aria-pressed={range === key}
+          onClick={() => { setRange(key); setSelection(null); }}>{t(label)}</button>)}
+      </div>}
       {!ready ? (
         <div aria-busy={!readError}>
           {!readError && <div className="journal-chart-placeholder" aria-hidden="true" />}
@@ -205,7 +243,8 @@ export default function JournalCharts({ series, preferredCurrency, walletHistory
         </div>
       ) : points.length > 0 ? (
         <>
-          <ChartPlot key={source + currency} points={points} currency={currency} source={source} type={type} isWallet={isWallet} />
+          {plot}
+          {range !== 'all' && <p className="journal-help">{t('Rentang mengikuti tanggal aktivitas terakhir.')}</p>}
           <details className="journal-pnl-days">
             <summary>{isWallet ? t("Lihat nilai per aktivitas") : t("Lihat nilai per tanggal")}</summary>
             <TableScroll className="journal-table-wrap" label={detailsLabel}>
@@ -235,9 +274,11 @@ export default function JournalCharts({ series, preferredCurrency, walletHistory
           </details>
         </>
       ) : <p className="journal-help">{isWallet ? t("Belum ada aktivitas wallet.") : t("Belum ada PnL bertanggal untuk ditampilkan.")}</p>}
+      {controls}
       {!isWallet && selected?.undatedCount > 0 && (
         <p className="journal-help">{t("Tanggal penutupan belum tersedia untuk")} {selected.undatedCount} {t("posisi dengan PnL")} {currency}.</p>
       )}
+      {expanded && <JournalDialog variant="wide" title={chartTitle} onClose={() => setExpanded(false)}>{plot}</JournalDialog>}
     </section>
   );
 }

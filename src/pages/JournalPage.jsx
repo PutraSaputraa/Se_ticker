@@ -1,43 +1,44 @@
-import { getLocale, localizedDateFormat } from '../i18n.js';
+import { getLocale } from '../i18n.js';
 import useTranslation from '../useTranslation.js';
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import JournalCharts from '../components/JournalCharts.jsx';
 import JournalPnlCalendar from '../components/JournalPnlCalendar.jsx';
-import { ExitPlanFields, LeverageFields, PriceField } from '../components/JournalOrderFields.jsx';
+import { ExitPlanFields, JournalDirection, LeverageFields, PriceField } from '../components/JournalOrderFields.jsx';
 import { JournalScreenshotDialog, JournalScreenshotField } from '../components/JournalScreenshot.jsx';
-import JournalTradeSetups from '../components/JournalTradeSetups.jsx';
+import JournalTradeSetups, { PendingSetup } from '../components/JournalTradeSetups.jsx';
 import TickerField from '../components/TickerField.jsx';
-import JournalWallet from '../components/JournalWallet.jsx';
-import TableScroll from '../components/TableScroll.jsx';
+import JournalWallet, { JournalWalletMovement, JournalWalletSummary } from '../components/JournalWallet.jsx';
+import JournalPositions from '../components/JournalPositions.jsx';
+import JournalDialog from '../components/JournalDialog.jsx';
+import { JournalHistoryPositions, JournalPerformanceMetrics, JournalTabs, JournalTradeDistribution, journalViews } from '../components/JournalWorkspace.jsx';
 import TradeRiskPreview from '../components/TradeRiskPreview.jsx';
 import UpdatedValue from '../components/UpdatedValue.jsx';
 import WorkspaceIcon from '../components/WorkspaceIcon.jsx';
 import { accountTickerSymbols, normalizeTicker } from '../tickers.js';
 import {
   calculateTradePnl,
-  holdingPeriodDays,
   interpretProfitFactor,
   journalCurrencies,
   journalSetupOptions,
   journalSides,
-  journalStatuses,
   journalTypes,
   lastManualExitDate,
   normalizeTrade,
   parseJournalLeverage,
   positionPnlUsd,
-  realizedTradePnl,
   summarizeJournal,
   summarizeRealizedPnl,
   tradeQuoteError,
 } from '../journal.js';
-import { formatDate, formatPct, formatPnl, formatPrice, priceDecimals } from '../format.js';
+import { formatPct, formatPnl, formatPrice } from '../format.js';
 import { calculateLevels, levelPrecision, parseJournalPrice, validateLevels } from '../journalLevels.js';
-import { journalSetupMarkets } from '../journalSetups.js';
+import { formatJournalPrice, pnlTone, quoteTimeFormat } from '../journalPresentation.js';
 import { deleteJournalScreenshot, uploadJournalScreenshot } from '../journalScreenshot.js';
 import { estimateTradeRisk, summarizeOpenPositions } from '../journalValuation.js';
 import useJournalQuotes, { fetchJournalInstrument, fetchJournalQuote } from '../useJournalQuotes.js';
-import useSectionNavigation from '../useSectionNavigation.js';
+import useJournalSetups from '../useJournalSetups.js';
+import useMobileLayout from '../useMobileLayout.js';
 import {
   closeWalletPosition,
   openWalletPosition,
@@ -48,29 +49,12 @@ import {
   summarizeWallet,
 } from '../wallet.js';
 import '../styles/journal.css';
+import '../styles/journal-workspace.css';
 
-// Urutan mengikuti posisi bagian di halaman; navigasi menandai bagian aktif
-// berdasarkan urutan ini.
-const journalSections = [
-  { id: 'journal-wallet', label: 'Wallet' },
-  { id: 'journal-setups', label: 'Trade Setup' },
-  { id: 'journal-entry', label: 'Catat posisi' },
-  { id: 'journal-open', label: 'Posisi terbuka' },
-  { id: 'journal-closed', label: 'Posisi ditutup' },
-];
-const journalSectionIds = journalSections.map(({ id }) => id);
-const journalAnchorIds = [...journalSectionIds, 'journal-charts'];
-
-const quoteTimeFormat = localizedDateFormat({
-  day: 'numeric', month: 'short', year: 'numeric',
-  hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
-});
-const tradeDateFormat = localizedDateFormat({ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-
-function compactTradeDate(date) {
-  const time = Date.parse(date + 'T00:00:00Z');
-  return Number.isFinite(time) ? tradeDateFormat.format(time) : date;
-}
+const journalHashTabs = {
+  '#journal-wallet': 'wallet', '#journal-setups': 'setups', '#journal-open': 'positions',
+  '#journal-closed': 'history', '#journal-charts': 'overview', '#journal-wallet-history': 'wallet',
+};
 
 function emptyForm() {
   return {
@@ -92,14 +76,6 @@ function emptyForm() {
   };
 }
 
-function formatJournalPrice(value, currency, precision) {
-  return Number.isFinite(value) ? formatPrice(value, currency, precision) : '–';
-}
-
-function pnlTone(value) {
-  return value > 0 ? 'trend--up' : value < 0 ? 'trend--down' : '';
-}
-
 function hasManualPnl(trades) {
   return trades.some((trade) => trade.status !== 'open' && !trade.quoteCurrency && Number.isFinite(trade.pnl));
 }
@@ -113,10 +89,6 @@ function formatProfitFactor(value) {
   return `${value < rounded ? '<' : '>'}${text}`;
 }
 
-function quotePrecision(value, currency) {
-  return Math.abs(value) < 10 ** -priceDecimals(currency) ? levelPrecision : undefined;
-}
-
 function valueOpenTrade(trade, quoteState) {
   const quote = quoteState?.quote;
   if (!quote) return { message: quoteState?.error ?? 'Memuat harga…' };
@@ -124,45 +96,6 @@ function valueOpenTrade(trade, quoteState) {
   if (error) return { message: error };
   const result = calculateTradePnl(trade, quote.price);
   return { quote, ...result, pnlUsd: positionPnlUsd(trade, result.pnlPct) };
-}
-
-function RunningPnlCells({ value, currency, children }) {
-  const { t } = useTranslation();
-  const { quote, pnl, pnlPct, pnlUsd, message } = value;
-  const quoteTime = quote?.timestamp > 0 ? new Date(quote.timestamp * 1000) : null;
-  const hasQuoteTime = quoteTime && Number.isFinite(quoteTime.getTime());
-  return (
-    <>
-      <td className={`num ${pnlTone(pnl)}`}>
-        <UpdatedValue as="strong" value={pnlUsd} format={(amount) => formatPnl(amount, 'USD')} />
-        {quote && (
-          <small className="journal-trade-note">
-            <UpdatedValue value={pnlPct} format={formatPct} />
-          </small>
-        )}
-        {quote && !Number.isFinite(pnlUsd) && (
-          <small className="journal-trade-note">{formatPnl(pnl, currency, quotePrecision(pnl, currency))} {t("per unit")}</small>
-        )}
-        {children}
-      </td>
-      <td className="num">
-        <UpdatedValue
-          value={quote?.price}
-          format={(price) => quote ? formatJournalPrice(price, currency, quotePrecision(price, currency)) : null}
-        />
-        {quote ? (
-          <small className="journal-trade-note">
-            <time dateTime={hasQuoteTime ? quoteTime.toISOString() : quote.date}>{hasQuoteTime ? quoteTimeFormat.format(quoteTime) : formatDate(quote.date)}</time>
-          </small>
-        ) : <small className="journal-trade-note journal-quote-note">{t(message)}</small>}
-      </td>
-    </>
-  );
-}
-
-function Badge({ meta }) {
-  const { t } = useTranslation();
-  return <span className={`journal-badge journal-badge--${meta.className}`}>{t(meta.label)}</span>;
 }
 
 function StatCard({ label, value, tone }) {
@@ -281,7 +214,7 @@ function PositionValueDialog({ trade, disabled, saving, feedback, onSave, onClos
   );
 }
 
-function TradeActionDialog({ action, busy, disabled, feedback, onClearFeedback, onConfirm, onClose }) {
+function TradeActionDialog({ action, quote, busy, disabled, feedback, onClearFeedback, onConfirm, onClose }) {
   const { t } = useTranslation();
   const dialog = useRef(null);
   const titleId = useId();
@@ -295,6 +228,10 @@ function TradeActionDialog({ action, busy, disabled, feedback, onClearFeedback, 
   const maxExitDate = manualClose ? lastManualExitDate(action.trade) : undefined;
   const actionLabel = closePosition ? "Tutup posisi" : "Hapus posisi";
   const busyLabel = closePosition ? (manualClose ? "Menyimpan…" : "Mengambil harga…") : "Menghapus…";
+  const { trade } = action;
+  const exitPrice = manualClose ? parseJournalPrice(priceInput) : quote?.price;
+  const estimatedPnl = closePosition && Number.isFinite(exitPrice)
+    ? positionPnlUsd(trade, calculateTradePnl(trade, exitPrice).pnlPct) : null;
 
   useEffect(() => {
     if (!dialog.current.open) dialog.current.showModal();
@@ -328,8 +265,15 @@ function TradeActionDialog({ action, busy, disabled, feedback, onClearFeedback, 
       aria-describedby={manualClose ? undefined : hintId} onClose={onClose} onCancel={(event) => { if (busy) event.preventDefault(); }}>
       <form className="journal-form" onSubmit={handleSubmit} aria-busy={busy}>
         <h2 id={titleId}>{t(closePosition ? "Tutup posisi {0}?" : "Hapus posisi {0}?", action.trade.pair)}</h2>
+        <p className="journal-card-meta">{t(journalSides[trade.side].label)} · {t(journalTypes[trade.type])}</p>
         {closePosition ? (
           <>
+            <dl className="journal-close-context">
+              <div><dt>{t('Harga masuk')}</dt><dd>{formatJournalPrice(trade.entryPrice, trade.quoteCurrency, levelPrecision)}</dd></div>
+              <div><dt>{t(trade.type === 'futures' ? 'Margin awal (USD)' : 'Nilai awal posisi (USD)')}</dt>
+                <dd>{formatJournalPrice(trade.positionUsd, 'USD')}</dd></div>
+              {!manualClose && <div><dt>{t('Harga terbaru')}</dt><dd>{formatJournalPrice(exitPrice, trade.quoteCurrency)}</dd></div>}
+            </dl>
             <fieldset className="journal-close-options" disabled={disabled}>
               <legend>{t("Cara tutup posisi")}</legend>
               <label>
@@ -357,6 +301,10 @@ function TradeActionDialog({ action, busy, disabled, feedback, onClearFeedback, 
                 <p className="journal-help" id={hintId}>{t("Tulis desimal dengan titik atau koma tanpa pemisah ribuan.")}</p>
               </>
             ) : <p className="journal-help" id={hintId}>{t("Harga dan tanggal keluar mengikuti kuotasi terbaru Yahoo Finance.")}</p>}
+            <div className="journal-close-estimate">
+              <span>{t('Perkiraan PnL terealisasi')}</span>
+              <strong className={pnlTone(estimatedPnl)}>{formatPnl(estimatedPnl, 'USD')}</strong>
+            </div>
           </>
         ) : (
           <p className="journal-help" id={hintId}>{t(action.returnsFunds
@@ -376,228 +324,9 @@ function TradeActionDialog({ action, busy, disabled, feedback, onClearFeedback, 
   );
 }
 
-function PositionDetailRow({ trade, value, currency, id, columnCount, expanded, onViewScreenshot }) {
-  const { t } = useTranslation();
-  return (
-    <tr id={id} className="journal-detail-row" aria-hidden={!expanded}>
-      <td colSpan={columnCount}>
-        <div className="journal-detail-reveal" data-expanded={expanded} inert={!expanded}>
-          <div className="journal-detail-clip">
-            <div className="journal-position-details">
-              <h3>{t("Rincian posisi {0}", trade.pair)}</h3>
-              <dl>
-                <div><dt>{t("Posisi")}</dt><dd>{t(journalSides[trade.side].label)} · {t(journalTypes[trade.type])}</dd></div>
-                <div><dt>{t("Tanggal masuk")}</dt><dd><time dateTime={trade.date}>{formatDate(trade.date)}</time></dd></div>
-                <div><dt>{t("Harga masuk")}</dt><dd>{formatJournalPrice(trade.entryPrice, currency, levelPrecision)}</dd></div>
-                {value?.quote && <div><dt>{t("Harga terbaru")}</dt><dd>{formatJournalPrice(value.quote.price, currency, quotePrecision(value.quote.price, currency))}</dd></div>}
-                {trade.stopLoss != null && <div><dt>{t("Stop Loss")}</dt><dd>{formatJournalPrice(trade.stopLoss, currency, levelPrecision)}</dd></div>}
-                {trade.takeProfit != null && <div><dt>{t("Take Profit (TP)")}</dt><dd>{formatJournalPrice(trade.takeProfit, currency, levelPrecision)}</dd></div>}
-                {trade.positionUsd != null && <div><dt>{t(trade.type === 'futures' ? "Margin awal (USD)" : "Nilai awal posisi (USD)")}</dt><dd>{formatPrice(trade.positionUsd, 'USD')}</dd></div>}
-                {trade.type === 'futures' && trade.leverage != null && <div><dt>{t("Leverage (×)")}</dt><dd>{trade.leverage.toLocaleString(getLocale())}×</dd></div>}
-                {trade.setup && <div><dt>{t("Setup")}</dt><dd>{trade.setup}</dd></div>}
-              </dl>
-              {trade.notes && <p className="journal-position-notes">{trade.notes}</p>}
-              {trade.chartScreenshot && <button className="journal-secondary-button" type="button" aria-haspopup="dialog"
-                onClick={() => onViewScreenshot(trade)}>{t("Lihat screenshot")}</button>}
-            </div>
-          </div>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
-function TradeTable({
-  trades, closed = false, manualCurrency, runningValues, ready, readError, disabled, onClose, onRemove, onViewScreenshot,
-  onFillPositionValue,
-}) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(null);
-  const [visited, setVisited] = useState(() => new Set());
-  const columnCount = closed ? 17 : 13;
-  if (trades.length === 0) {
-    return (
-      <p className="journal-empty" role="status">
-        {readError ? t("Daftar posisi gagal dimuat.") : !ready ? t("Memuat posisi akun…") : closed ? t("Belum ada posisi yang ditutup.") : t("Belum ada posisi terbuka.")}
-      </p>
-    );
-  }
-
-  return (
-    <TableScroll className="journal-table-wrap journal-trades-scroll" label={closed ? t("Tabel posisi ditutup") : t("Tabel posisi terbuka")}>
-      <table className="fund-table journal-table">
-        <thead>
-          <tr>
-            <th scope="col" className="journal-ticker">{t("Ticker")}</th>
-            <th scope="col">{t("Posisi")}</th>
-            <th scope="col" className="num">{t("Holding period")}<small className="journal-trade-note">{t("Hari kalender")}</small></th>
-            {closed ? (
-              <>
-                <th scope="col" className="num">{t("PnL posisi")}</th>
-                <th scope="col" className="num">{t("PnL %")}</th>
-                <th scope="col">{t("Status")}</th>
-              </>
-            ) : (
-              <>
-                <th scope="col" className="num">{t("PnL berjalan (USD)")}</th>
-                <th scope="col" className="num">{t("Harga terbaru")}</th>
-                <th scope="col" className="num">{t("Aksi")}</th>
-              </>
-            )}
-            <th scope="col">{t("Setup")}</th>
-            <th scope="col">{t("Tanggal masuk")}</th>
-            <th scope="col" className="num">{t("Harga masuk")}</th>
-            <th scope="col" className="num">{t("Stop loss")}</th>
-            <th scope="col" className="num">{t("Risk reward ratio")}</th>
-            <th scope="col" className="num">{t("Take profit")}</th>
-            <th scope="col" className="num">{t("Nilai posisi (USD)")}</th>
-            {closed && (
-              <>
-                <th scope="col">{t("Tanggal keluar")}</th>
-                <th scope="col" className="num">{t("Harga keluar")}</th>
-                <th scope="col" className="num">{t("PnL acuan")}</th>
-                <th scope="col" className="num">{t("Aksi")}</th>
-              </>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {trades.map((trade) => {
-            const side = journalSides[trade.side];
-            const currency = trade.quoteCurrency ?? manualCurrency;
-            const realized = closed ? realizedTradePnl(trade, manualCurrency) : null;
-            const entryPrecision = trade.stopLoss != null ? levelPrecision : undefined;
-            const holdingDays = holdingPeriodDays(trade);
-            const detailsId = 'journal-position-' + trade.id;
-            const hasDetails = !closed || Boolean(trade.notes);
-            const showDetails = expanded === trade.id;
-            const quoteValue = runningValues?.get(trade.id);
-            const actions = (
-              <td className="num">
-                <div className="journal-row-actions">
-                  {!closed && (
-                    <button
-                      type="button"
-                      className="journal-secondary-button"
-                      disabled={disabled}
-                      aria-haspopup="dialog"
-                      aria-label={t("Tutup posisi {0} {1}", t(side.label), trade.pair)}
-                      onClick={() => onClose(trade)}
-                    >
-                      {t("Tutup")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="journal-remove"
-                    disabled={disabled}
-                    aria-haspopup="dialog"
-                    title={t("Hapus posisi")}
-                    aria-label={t("Hapus posisi {0}", trade.pair)}
-                    onClick={() => onRemove(trade)}
-                  >
-                    ×
-                  </button>
-                </div>
-              </td>
-            );
-
-            const row = (
-              <tr className="journal-trade-row">
-                <th scope="row" className="journal-ticker">
-                  {trade.pair}
-                  {hasDetails && <button type="button" className="journal-position-disclosure" aria-expanded={showDetails}
-                    aria-controls={detailsId} aria-label={t("Rincian posisi {0}", trade.pair)}
-                    onClick={() => {
-                      setExpanded(showDetails ? null : trade.id);
-                      if (!visited.has(trade.id)) setVisited((current) => new Set(current).add(trade.id));
-                    }}><WorkspaceIcon name="chevron" size={14} />{t("Rincian")}</button>}
-                </th>
-                <td>
-                  <Badge meta={side} />
-                  <small className="journal-trade-note">{t(journalTypes[trade.type])}</small>
-                </td>
-                <td className="num journal-holding-period">
-                  {holdingDays == null ? <span className="journal-trade-note">{t("Belum tersedia")}</span> : holdingDays === 1 ? t('1 hari') : t("{0} hari", holdingDays.toLocaleString(getLocale()))}
-                </td>
-                {closed ? (
-                  <>
-                    <td className={`num ${pnlTone(realized?.amount)}`}>
-                      {realized ? formatPnl(realized.amount, realized.currency) : '–'}
-                      {realized && <small className="journal-trade-note">{realized.currency}</small>}
-                    </td>
-                    <td className={`num ${pnlTone(trade.pnlPct)}`}>{trade.pnlPct == null ? '–' : formatPct(trade.pnlPct)}</td>
-                    <td>{trade.status ? <Badge meta={journalStatuses[trade.status]} /> : '–'}</td>
-                  </>
-                ) : (
-                  <>
-                    <RunningPnlCells value={quoteValue} currency={currency}>
-                      {trade.positionUsd == null && (
-                        <button type="button" className="text-button journal-position-value-button" disabled={disabled}
-                          aria-label={t("Isi nilai awal {0} {1}", t(side.label), trade.pair)} aria-haspopup="dialog"
-                          onClick={() => onFillPositionValue(trade)}>{t("Isi nilai awal")}</button>
-                      )}
-                    </RunningPnlCells>
-                    {actions}
-                  </>
-                )}
-                <td className="journal-setup">
-                  {trade.setup || '–'}
-                  {trade.setupPlan && (
-                    <small className="journal-trade-note">
-                      {t(journalSetupMarkets[trade.setupPlan.market])} · {trade.setupPlan.timeframe} · {formatDate(trade.setupPlan.date)}<br />{t("Limit")} {formatJournalPrice(trade.setupPlan.limitPrice, currency, levelPrecision)}
-                    </small>
-                  )}
-                  {trade.riskPct != null && <small className="journal-trade-note">{t("Risiko")} {trade.riskPct}%</small>}
-                  {trade.notes && <small className="journal-trade-note journal-note-preview">{trade.notes}</small>}
-                  {trade.chartScreenshot && (
-                    <button type="button" className="text-button journal-screenshot-button"
-                      aria-label={t("Lihat screenshot chart {0}", trade.pair)} onClick={() => onViewScreenshot(trade)}>{t("Lihat screenshot")}</button>
-                  )}
-                </td>
-                <td><time dateTime={trade.date}>{compactTradeDate(trade.date)}</time></td>
-                <td className="num">{formatJournalPrice(trade.entryPrice, currency, entryPrecision)}</td>
-                <td className="num">{formatJournalPrice(trade.stopLoss, currency, levelPrecision)}</td>
-                <td className="num">{trade.rewardMultiple == null ? '–' : `1:${trade.rewardMultiple}`}</td>
-                <td className="num">{formatJournalPrice(trade.takeProfit, currency, levelPrecision)}</td>
-                <td className="num">
-                  {formatJournalPrice(trade.positionUsd == null ? null : trade.positionUsd * (trade.leverage ?? 1), 'USD')}
-                  {trade.leverage > 1 && (
-                    <small className="journal-trade-note">{t("Margin")} {formatPrice(trade.positionUsd, 'USD')} · {trade.leverage}×</small>
-                  )}
-                </td>
-                {closed && (
-                  <>
-                    <td>{trade.exitDate ? <time dateTime={trade.exitDate}>{compactTradeDate(trade.exitDate)}</time> : '–'}</td>
-                    <td className="num">{formatJournalPrice(trade.exitPrice, currency, trade.exitSource === 'manual' ? levelPrecision : undefined)}</td>
-                    <td className={`num ${pnlTone(trade.pnl)}`}>
-                      {formatPnl(trade.pnl, currency)}
-                      {trade.pnl != null && <small className="journal-trade-note">{trade.quoteCurrency ? t("Per saham") : t("Manual")}</small>}
-                    </td>
-                    {actions}
-                  </>
-                )}
-              </tr>
-            );
-
-            return (
-              <Fragment key={trade.id}>
-                {row}
-                {hasDetails && (visited.has(trade.id)
-                  ? <PositionDetailRow trade={trade} value={quoteValue} currency={currency} id={detailsId}
-                      columnCount={columnCount} expanded={showDetails} onViewScreenshot={onViewScreenshot} />
-                  : <tr id={detailsId} hidden><td colSpan={columnCount} /></tr>)}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </TableScroll>
-  );
-}
-
 export default function JournalPage({ account, uid }) {
   const { t } = useTranslation();
+  const mobile = useMobileLayout();
   const { journal, currency, capital, ready, readError } = account;
   const [form, setForm] = useState(emptyForm);
   const [capitalDraft, setCapitalDraft] = useState(null);
@@ -607,8 +336,37 @@ export default function JournalPage({ account, uid }) {
   const [positionValueTrade, setPositionValueTrade] = useState(null);
   const [tradeAction, setTradeAction] = useState(null);
   const running = useRef(false);
-  const sectionNav = useRef(null);
-  const sections = useSectionNavigation(journalSectionIds, sectionNav, journalAnchorIds);
+
+  const { hash } = useLocation();
+  const firstTab = journalHashTabs[hash] ?? 'overview';
+  const [tab, setTab] = useState(firstTab);
+  const [visitedTabs, setVisitedTabs] = useState(() => new Set([firstTab]));
+  const [tabFocus, setTabFocus] = useState(null);
+  const [recordOpen, setRecordOpen] = useState(hash === '#journal-entry');
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [walletMovement, setWalletMovement] = useState(null);
+  const setupManager = useJournalSetups(uid);
+
+  function showTab(next, target) {
+    setVisitedTabs((current) => current.has(next) ? current : new Set(current).add(next));
+    setTab(next);
+    if (target) setTabFocus({ target });
+    else if (next !== tab) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }
+
+  useLayoutEffect(() => {
+    if (!tabFocus) return;
+    const element = document.getElementById(tabFocus.target);
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [tabFocus]);
+
+  useEffect(() => {
+    if (hash === '#journal-entry') setRecordOpen(true);
+    if (Object.hasOwn(journalHashTabs, hash)) {
+      showTab(journalHashTabs[hash], hash === '#journal-charts' ? 'journal-chart-title' : hash.slice(1) + '-title');
+    }
+  }, [hash]);
   const disabled = !account.ready || account.pending || activeAction !== null;
   const { side, type, rewardMultiple } = form;
   const levels = calculateLevels(form);
@@ -811,45 +569,242 @@ export default function JournalPage({ account, uid }) {
     setTradeAction({ kind, trade, section, returnsFunds: kind === 'remove' && section === 'open' && wallet.positions.has(trade.id) });
   }
 
+
+  const primaryRealized = realizedPnl.find((item) => item.currency === 'USD') ?? realizedPnl[0];
+  const performanceMetrics = {
+    realized: primaryRealized, closedCount: closedTrades.length, winRate,
+    profitFactor: formatProfitFactor(primaryRealized?.profitFactor),
+  };
+  const commonPositions = { manualCurrency: currency, ready, readError, disabled, onViewScreenshot: setViewingScreenshot };
+
+  function requestWalletMovement(kind) {
+    setFeedback(null);
+    setWalletMovement(kind);
+  }
+
+  async function submitTrade(event) {
+    if (await handleOpen(event)) {
+      setRecordOpen(false);
+      showTab('positions', 'journal-open-title');
+    }
+  }
+
+  const setupPreview = (
+    <section className="journal-section journal-overview-setups" aria-labelledby="journal-preview-setups-title">
+      <header className="journal-section-header">
+        <h2 id="journal-preview-setups-title">{t('Trade Setups')} <span className="journal-count">{setupManager.setups.length}</span></h2>
+        <button type="button" className="journal-secondary-button" aria-haspopup="dialog" disabled={disabled} onClick={() => {
+          showTab('setups');
+          setSetupOpen(true);
+        }}><WorkspaceIcon name="plus" size={16} />{t('Tambah setup')}</button>
+      </header>
+      {setupManager.setups.length > 0 ? (
+        <>
+          <ul className="journal-pending-setups" role="list">
+            {setupManager.setups.slice(0, 2).map((item) => <PendingSetup key={item.id} item={item}
+              availableCents={ready ? wallet.availableCents : null} quote={quotes[item.pair]?.quote} preview />)}
+          </ul>
+          <button type="button" className="text-button journal-view-all" onClick={() => showTab('setups', 'journal-setups-title')}>
+            {t('Lihat semua')} <WorkspaceIcon name="arrow" size={16} />
+          </button>
+        </>
+      ) : <div className="journal-empty journal-list-status" role="status">
+        <WorkspaceIcon name="journal" size={19} />
+        <p>{t(setupManager.failed ? 'Daftar setup gagal dimuat. Muat ulang Jurnal.'
+          : setupManager.loading ? 'Memuat setup…' : 'Belum ada setup yang menunggu.')}</p>
+      </div>}
+    </section>
+  );
+
   return (
     <div className="journal-page">
-      <header className="page-heading page-heading--identity journal-page-header motion-enter">
+      <header className="page-heading journal-page-header">
         <div>
-          <h1>{t("Jurnal trading")}</h1>
-          <p className="journal-help">{t("Catat posisi dan evaluasi hasil trading.")}</p>
+          <h1><span className="journal-title-wide">{t('Jurnal trading')}</span><span className="journal-title-small">{t('Jurnal')}</span></h1>
+          <p className="journal-help">{t('Pantau posisi dan evaluasi hasil trading.')}</p>
         </div>
+        <button type="button" className="scan-button journal-new-trade" aria-haspopup="dialog" onClick={() => {
+          setFeedback((current) => current?.section === 'entry' ? null : current);
+          setRecordOpen(true);
+        }}><WorkspaceIcon name="plus" size={18} />{t('Posisi baru')}</button>
       </header>
-      <nav ref={sectionNav} className="journal-section-nav" aria-label={t("Bagian jurnal")}>
-        <div className="journal-jump-links">
-          {journalSections.map(({ id, label }) => (
-            <a key={id} href={`#${id}`} aria-current={sections.active === id ? 'location' : undefined}
-              onClick={(event) => sections.handleClick(event, id)}>
-              {t(label)}
-            </a>
-          ))}
-        </div>
-      </nav>
-
-      <JournalWallet wallet={wallet} ready={ready} readError={readError} disabled={disabled}
-        saving={activeAction === 'wallet'} onMove={handleWalletMove}
-        onViewChart={(event) => sections.handleClick(event, 'journal-charts')}>
-        <JournalFeedback feedback={feedback} section="wallet" />
-      </JournalWallet>
-
-      <JournalTradeSetups uid={uid} knownTickers={knownTickers}
-        availableCents={ready ? wallet.availableCents : null} disabled={disabled} />
-
-      <section id="journal-entry" className="journal-section journal-entry" aria-labelledby="journal-entry-title">
-        <div className="journal-entry-header">
-          <h2 id="journal-entry-title" tabIndex={-1}>{t("Catat posisi")}</h2>
-          {ready && (
-            <dl className="journal-account-context">
-              <div><dt>{t("Mata uang akun")}</dt><dd>{currency}</dd></div>
-              <div><dt>{t("Saldo wallet")}</dt><dd>{formatPrice(wallet.availableCents / 100, 'USD')}</dd></div>
-            </dl>
+      <JournalTabs active={tab} count={openTrades.length} onSelect={showTab} />
+      {!recordOpen && feedback?.section === 'entry' && feedback.type === 'success' && <JournalFeedback feedback={feedback} section="entry" />}
+      {!walletMovement && tab !== 'wallet' && <JournalFeedback feedback={feedback} section="wallet" />}
+      {journalViews.map(([id]) => (
+        <div key={id} className="journal-tab-panel" id={'journal-panel-' + id} role="tabpanel"
+          aria-labelledby={'journal-tab-' + id} hidden={tab !== id} tabIndex={0}>
+          {visitedTabs.has(id) && id === 'overview' && (
+            <>
+              <section className="journal-overview-kpis" aria-label={t('Ringkasan akun')}>
+                <JournalWalletSummary wallet={wallet} ready={ready} readError={readError} disabled={disabled}
+                  onMove={requestWalletMovement} overview />
+                <div className="journal-kpi">
+                  <span>{t(openSummary.priced > 0 && openSummary.priced < openTrades.length
+                    ? 'PnL berjalan parsial (USD)' : 'PnL berjalan (USD)')}</span>
+                  <strong className={pnlTone(openSummary.total)}>{formatPnl(openSummary.total, 'USD')}</strong>
+                  <small>{t('Return gabungan')} {formatPct(openSummary.returnPct)}</small>
+                </div>
+                <div className="journal-kpi">
+                  <span>{t('PnL terealisasi')}{primaryRealized ? ' (' + primaryRealized.currency + ')' : ''}</span>
+                  <strong className={pnlTone(primaryRealized?.netProfit)}>{primaryRealized ? formatPnl(primaryRealized.netProfit, primaryRealized.currency) : '–'}</strong>
+                  <small>{t('{0} posisi tertutup', primaryRealized?.count ?? 0)}</small>
+                </div>
+              </section>
+              <section className="journal-section" aria-labelledby="journal-preview-positions-title">
+                <header className="journal-section-header">
+                  <h2 id="journal-preview-positions-title">{t('Posisi terbuka')} <span className="journal-count">{openTrades.length}</span></h2>
+                  <button type="button" className="text-button journal-view-all" onClick={() => showTab('positions', 'journal-open-title')}>
+                    {t('Lihat semua')} <WorkspaceIcon name="arrow" size={16} />
+                  </button>
+                </header>
+                <JournalPositions {...commonPositions} trades={openTrades.slice(0, 3)} runningValues={runningValues} preview />
+              </section>
+              {mobile && setupPreview}
+              <div className="journal-overview-analysis">
+                <JournalCharts series={realizedPnl} preferredCurrency={currency} walletHistory={wallet.history}
+                  ready={ready || closedTrades.length > 0} readError={readError} />
+                <section className="journal-section" aria-labelledby="journal-preview-performance-title">
+                  <h2 id="journal-preview-performance-title">{t('Performa trading')}</h2>
+                  <JournalPerformanceMetrics {...performanceMetrics} />
+                  <button type="button" className="text-button journal-view-all" onClick={() => showTab('history', 'journal-performance-title')}>
+                    {t('Lihat performa')} <WorkspaceIcon name="arrow" size={16} />
+                  </button>
+                </section>
+              </div>
+              {!mobile && setupPreview}
+            </>
           )}
+          {visitedTabs.has(id) && id === 'positions' && (
+            <section id="journal-open" className="journal-section journal-open" aria-labelledby="journal-open-title">
+              <div className="journal-section-header">
+                <div>
+                  <h2 id="journal-open-title" tabIndex={-1}>{t("Posisi terbuka")} <span className="journal-count">{openTrades.length}</span></h2>
+                </div>
+                {openTrades.length > 0 && (
+                  <button type="button" className="journal-secondary-button" onClick={refresh} disabled={refreshing} aria-busy={refreshing || undefined}>
+                    <WorkspaceIcon name="refresh" size={17} /> {refreshing ? t("Memperbarui harga…") : t("Perbarui harga")}
+                  </button>
+                )}
+              </div>
+              {!positionValueTrade && tradeAction?.section !== 'open' && <JournalFeedback feedback={feedback} section="open" />}
+              {openTrades.length > 0 && (
+                <OpenPositionSummary summary={openSummary} count={openTrades.length} refreshing={refreshing} />
+              )}
+              <JournalPositions
+                trades={openTrades}
+                runningValues={runningValues}
+                manualCurrency={currency}
+                ready={ready}
+                readError={readError}
+                disabled={disabled}
+                onClose={(trade) => confirmTradeAction('close', trade, 'open')}
+                onRemove={(trade) => confirmTradeAction('remove', trade, 'open')}
+                onViewScreenshot={setViewingScreenshot}
+                onFillPositionValue={(trade) => {
+                  setFeedback(null);
+                  setPositionValueTrade(trade);
+                }}
+              />
+              {positionValueTrade && (
+                <PositionValueDialog trade={positionValueTrade} disabled={disabled} saving={activeAction === 'position-value'}
+                  feedback={feedback} onSave={handleSavePositionValue} onClose={() => {
+                    setPositionValueTrade(null);
+                    setFeedback((current) => current?.type === 'error' ? null : current);
+                  }} />
+              )}
+            </section>
+          )}
+          {visitedTabs.has(id) && id === 'setups' && <JournalTradeSetups manager={setupManager} knownTickers={knownTickers}
+            availableCents={ready ? wallet.availableCents : null} disabled={disabled} quotes={quotes} editing={setupOpen} setEditing={setSetupOpen} />}
+          {visitedTabs.has(id) && id === 'history' && (
+            <>
+              <section className="journal-section journal-performance" aria-labelledby="journal-performance-title">
+                <h2 id="journal-performance-title" tabIndex={-1}>{t('Performa trading')}</h2>
+                {ready || closedTrades.length > 0 ? (
+                  <>
+                    <JournalPerformanceMetrics {...performanceMetrics} />
+                    <JournalTradeDistribution wins={wins} losses={losses} be={quoted.be + manual.be} />
+                    {decided > 0 && decided < 20 && <p className="journal-help">
+                      {t('Win rate memakai {0} posisi menang atau kalah. Sampel masih kecil dan persentase mudah berubah.', decided.toLocaleString(getLocale()))}
+                    </p>}
+                    <details className="journal-advanced-metrics">
+                      <summary>{t('Statistik lanjutan')}</summary>
+                      <RealizedTotals series={realizedPnl} closedCount={closedTrades.length} />
+                      <div className="journal-stat-grid journal-stat-grid--secondary">
+                        <StatCard label={t("Rata-rata untung")} value={statValue(stats.avgWin)} tone="gain" />
+                        <StatCard label={t("Rata-rata rugi")} value={statValue(stats.avgLoss == null ? null : -stats.avgLoss)} tone="risk" />
+                        <StatCard label={t("Expectancy ratio")} value={stats.expectancyRatio?.toLocaleString(getLocale()) ?? '–'} />
+                        <StatCard label={t("Net expectancy")} value={statValue(stats.netExpectancy)} />
+                        {manual.totalTrades > 0 && <StatCard label={t("Total PnL manual")} value={formatPnl(manual.totalPnl, currency)} />}
+                      </div>
+                      <p className="journal-help">{t("PnL posisi USD adalah nilai posisi dikali PnL %. Perhitungan memakai kurs tetap untuk ticker non-USD. Profit Factor membagi total untung dengan nilai absolut total rugi.")}</p>
+                    </details>
+                    <details className="journal-capital-settings">
+                      <summary>{t('Pengaturan performa')}</summary>
+                      <div className="journal-capital">
+                        <div className="journal-section-header">
+                          <StatCard label={t("Modal acuan ({0})", currency)} value={formatJournalPrice(capital, currency)} />
+                          {!capitalDraft && (
+                            <button type="button" className="journal-secondary-button" disabled={disabled}
+                              onClick={() => {
+                                setFeedback(null);
+                                setCapitalDraft({ amount: String(capital), currency });
+                              }}>{t("Atur modal")}</button>
+                          )}
+                        </div>
+                        {capitalDraft && (
+                          <form className="journal-form journal-capital-form" onSubmit={handleCapital}>
+                            <label>{t("Jumlah modal")}<input type="text" inputMode="decimal" value={capitalDraft.amount} disabled={disabled} required
+                                onChange={(event) => setCapitalDraft({ ...capitalDraft, amount: event.target.value })} />
+                            </label>
+                            <label>{t("Mata uang modal")}<select value={capitalDraft.currency} disabled={disabled || currencyLocked}
+                                onChange={(event) => setCapitalDraft({ ...capitalDraft, currency: event.target.value })}>
+                                {journalCurrencies.map((item) => <option key={item} value={item}>{item}</option>)}
+                              </select>
+                            </label>
+                            <div className="journal-capital-actions">
+                              <button type="submit" className="scan-button" disabled={disabled}>
+                                {activeAction === 'capital' ? t("Menyimpan…") : t("Simpan modal")}
+                              </button>
+                              <button type="button" className="journal-secondary-button" disabled={disabled}
+                                onClick={() => {
+                                  setCapitalDraft(null);
+                                  setFeedback(null);
+                                }}>{t("Batal")}</button>
+                            </div>
+                            {currencyLocked && <p className="journal-help">{t("Mata uang akun digunakan oleh PnL manual yang sudah tercatat.")}</p>}
+                          </form>
+                        )}
+                        <JournalFeedback feedback={feedback} section="capital" />
+                      </div>
+                    </details>
+                  </>
+                ) : <p className="journal-help" role="status">{t(readError ? 'Data akun belum bisa dimuat.' : 'Menyiapkan data akun…')}</p>}
+              </section>
+              {(ready || closedTrades.length > 0) && <JournalPnlCalendar series={realizedPnl} preferredCurrency={currency} trades={closedTrades} />}
+              <JournalHistoryPositions {...commonPositions} trades={closedTrades}
+                onRemove={(trade) => confirmTradeAction('remove', trade, 'closed')}>
+                {tradeAction?.section !== 'closed' && <JournalFeedback feedback={feedback} section="closed" />}
+              </JournalHistoryPositions>
+            </>
+          )}
+          {visitedTabs.has(id) && id === 'wallet' && <JournalWallet wallet={wallet} ready={ready} readError={readError}
+            disabled={disabled} onMove={requestWalletMovement} onViewChart={() => showTab('overview', 'journal-chart-title')}>
+            {!walletMovement && <JournalFeedback feedback={feedback} section="wallet" />}
+          </JournalWallet>}
         </div>
-        <form className="journal-form" onSubmit={handleOpen} aria-busy={activeAction === side}>
+      ))}
+      {recordOpen && (
+        <JournalDialog variant="drawer" title={t('Posisi baru')} busy={activeAction === side}
+          onClose={() => setRecordOpen(false)} onSubmit={submitTrade}
+          action={<button type="submit" className="scan-button" disabled={disabled}>
+            {activeAction === side ? t('Menyimpan…') : t('Catat posisi {0}', t(journalSides[side].label))}
+          </button>}>
+          {ready && <dl className="journal-account-context">
+            <div><dt>{t('Saldo tersedia')}</dt><dd>{formatPrice(wallet.availableCents / 100, 'USD')}</dd></div>
+            <div><dt>{t('Mata uang akun')}</dt><dd>{currency}</dd></div>
+          </dl>}
           <div className="journal-form-groups">
             <fieldset className="journal-form-group">
               <legend>{t("Rincian posisi")}</legend>
@@ -867,12 +822,7 @@ export default function JournalPage({ account, uid }) {
                 />
                 <label className="journal-date-field">{t("Tanggal masuk")}<input type="date" value={form.date} onChange={(event) => setField('date', event.target.value)} disabled={disabled} required />
                 </label>
-                <label>{t("Posisi")}<select value={side} onChange={(event) => setField('side', event.target.value)} disabled={disabled}>
-                    {Object.entries(journalSides).map(([value, { label }]) => (
-                      <option key={value} value={value}>{t(label)}</option>
-                    ))}
-                  </select>
-                </label>
+                <JournalDirection value={side} onChange={(value) => setField('side', value)} disabled={disabled} />
                 <label>{t("Jenis posisi")}<select value={type} onChange={(event) => {
                     setField('type', event.target.value);
                     setFeedback((current) => current?.section === 'entry' ? null : current);
@@ -905,17 +855,11 @@ export default function JournalPage({ account, uid }) {
                     {journalSetupOptions.map((setup) => <option key={setup} value={setup}>{setup}</option>)}
                   </select>
                 </label>
-                <label className="journal-notes-field">{t("Notes (opsional)")}<textarea
-                    rows={2}
-                    value={form.notes}
-                    onChange={(event) => setField('notes', event.target.value)}
-                    placeholder={t("Mis. alasan membuka posisi")}
-                    disabled={disabled}
-                  />
-                </label>
               </div>
-              <p className="journal-help" id="journal-wallet-note">{t("Nilai posisi diambil dari")} <a href="#journal-wallet"
-                onClick={(event) => sections.handleClick(event, 'journal-wallet')}>{t("saldo wallet USD")}</a>.</p>
+              <p className="journal-help" id="journal-wallet-note">{t("Nilai posisi diambil dari")} <button type="button" className="text-button" onClick={() => {
+                setRecordOpen(false);
+                showTab('wallet', 'journal-wallet-title');
+              }}>{t('saldo wallet USD')}</button>.</p>
               {exceedsWallet && <p className="journal-field-error" id="journal-wallet-error">{t("Saldo wallet tidak cukup untuk nilai posisi ini.")}</p>}
               <details className="journal-inline-help">
                 <summary>{t("Format ticker dan tanggal")}</summary>
@@ -939,142 +883,38 @@ export default function JournalPage({ account, uid }) {
                 <summary>{t("Cara mengisi level harga")}</summary>
                 <p className="journal-help" id="journal-level-note">{t("Stop loss otomatis dihitung dari harga masuk. Pilih rasio untuk menghitung take profit. Gunakan mata uang ticker. Tulis desimal dengan titik atau koma tanpa pemisah ribuan.")}</p>
               </details>
+            </fieldset>
+          </div>
+          <details className="journal-more-fields">
+            <summary>{t('Informasi tambahan')}</summary>
+            <div className="journal-form-grid">
+                <label className="journal-notes-field">{t("Notes (opsional)")}<textarea
+                    rows={2}
+                    value={form.notes}
+                    onChange={(event) => setField('notes', event.target.value)}
+                    placeholder={t("Mis. alasan membuka posisi")}
+                    disabled={disabled}
+                  />
+                </label>
               <JournalScreenshotField file={form.screenshot} disabled={disabled} onChange={(file) => {
                 setField('screenshot', file);
                 setFeedback((current) => current?.section === 'entry' ? null : current);
               }} />
-            </fieldset>
-          </div>
-          <TradeRiskPreview form={form} levels={levels} risk={risk} equityCents={equityCents} />
-          <div className="journal-actions">
-            <button type="submit" className="scan-button" disabled={disabled}>
-              {activeAction === side ? t("Menyimpan…") : t("Buka {0}", t(journalSides[side].label))}
-            </button>
-            <JournalFeedback feedback={feedback} section="entry" />
-            {!ready && <span className="journal-help" role="status">{readError ? t("Data akun belum bisa dimuat.") : t("Menyiapkan data akun…")}</span>}
-            {ready && account.pending && activeAction === null && <span className="journal-help" role="status">{t("Menyinkronkan data akun…")}</span>}
-          </div>
-        </form>
-      </section>
-
-      <section id="journal-open" className="journal-section journal-open" aria-labelledby="journal-open-title">
-        <div className="journal-section-header">
-          <div>
-            <h2 id="journal-open-title" tabIndex={-1}>{t("Posisi terbuka")}</h2>
-          </div>
-          {openTrades.length > 0 && (
-            <button type="button" className="journal-secondary-button" onClick={refresh} disabled={refreshing}>
-              {refreshing ? t("Memperbarui harga…") : t("Perbarui harga")}
-            </button>
-          )}
-        </div>
-        {!positionValueTrade && tradeAction?.section !== 'open' && <JournalFeedback feedback={feedback} section="open" />}
-        {openTrades.length > 0 && (
-          <OpenPositionSummary summary={openSummary} count={openTrades.length} refreshing={refreshing} />
-        )}
-        <TradeTable
-          trades={openTrades}
-          runningValues={runningValues}
-          manualCurrency={currency}
-          ready={ready}
-          readError={readError}
-          disabled={disabled}
-          onClose={(trade) => confirmTradeAction('close', trade, 'open')}
-          onRemove={(trade) => confirmTradeAction('remove', trade, 'open')}
-          onViewScreenshot={setViewingScreenshot}
-          onFillPositionValue={(trade) => {
-            setFeedback(null);
-            setPositionValueTrade(trade);
-          }}
-        />
-        {positionValueTrade && (
-          <PositionValueDialog trade={positionValueTrade} disabled={disabled} saving={activeAction === 'position-value'}
-            feedback={feedback} onSave={handleSavePositionValue} onClose={() => {
-              setPositionValueTrade(null);
-              setFeedback((current) => current?.type === 'error' ? null : current);
-            }} />
-        )}
-      </section>
-
-      <section id="journal-closed" className="journal-section journal-closed" aria-labelledby="journal-closed-title">
-        <div className="journal-section-header">
-          <div>
-            <h2 id="journal-closed-title" tabIndex={-1}>{t("Posisi ditutup")}</h2>
-            <p className="journal-help">{t("PnL terealisasi dan statistik hasil trading.")}</p>
-          </div>
-        </div>
-        {tradeAction?.section !== 'closed' && <JournalFeedback feedback={feedback} section="closed" />}
-        {(ready || closedTrades.length > 0) && <div className="journal-performance">
-          <div className="journal-capital">
-            <div className="journal-section-header">
-              <StatCard label={t("Modal acuan ({0})", currency)} value={formatJournalPrice(capital, currency)} />
-              {!capitalDraft && (
-                <button type="button" className="journal-secondary-button" disabled={disabled}
-                  onClick={() => {
-                    setFeedback(null);
-                    setCapitalDraft({ amount: String(capital), currency });
-                  }}>{t("Atur modal")}</button>
-              )}
             </div>
-            {capitalDraft && (
-              <form className="journal-form journal-capital-form" onSubmit={handleCapital}>
-                <label>{t("Jumlah modal")}<input type="text" inputMode="decimal" value={capitalDraft.amount} disabled={disabled} required
-                    onChange={(event) => setCapitalDraft({ ...capitalDraft, amount: event.target.value })} />
-                </label>
-                <label>{t("Mata uang modal")}<select value={capitalDraft.currency} disabled={disabled || currencyLocked}
-                    onChange={(event) => setCapitalDraft({ ...capitalDraft, currency: event.target.value })}>
-                    {journalCurrencies.map((item) => <option key={item} value={item}>{item}</option>)}
-                  </select>
-                </label>
-                <div className="journal-capital-actions">
-                  <button type="submit" className="scan-button" disabled={disabled}>
-                    {activeAction === 'capital' ? t("Menyimpan…") : t("Simpan modal")}
-                  </button>
-                  <button type="button" className="journal-secondary-button" disabled={disabled}
-                    onClick={() => {
-                      setCapitalDraft(null);
-                      setFeedback(null);
-                    }}>{t("Batal")}</button>
-                </div>
-                {currencyLocked && <p className="journal-help">{t("Mata uang akun digunakan oleh PnL manual yang sudah tercatat.")}</p>}
-              </form>
-            )}
-            <JournalFeedback feedback={feedback} section="capital" />
-          </div>
-          <div className="journal-stat-grid journal-outcomes">
-            <StatCard label={t("Win rate")} value={winRate == null ? '–' : `${winRate.toLocaleString(getLocale(), { maximumFractionDigits: 2 })}%`} />
-            <StatCard label={t("Jumlah posisi")} value={closedTrades.length} />
-            <StatCard label={t("Win")} value={wins} />
-            <StatCard label={t("Loss")} value={losses} />
-            <StatCard label={t("Break-even")} value={quoted.be + manual.be} />
-          </div>
-          {decided > 0 && decided < 20 && <p className="journal-help">{t("Win rate memakai {0} posisi menang atau kalah. Sampel masih kecil dan persentase mudah berubah.", decided.toLocaleString(getLocale()))}</p>}
-          <RealizedTotals series={realizedPnl} closedCount={closedTrades.length} />
-          <div className="journal-stat-grid journal-stat-grid--secondary">
-            <StatCard label={t("Rata-rata untung")} value={statValue(stats.avgWin)} tone="gain" />
-            <StatCard label={t("Rata-rata rugi")} value={statValue(stats.avgLoss == null ? null : -stats.avgLoss)} tone="risk" />
-            <StatCard label={t("Expectancy ratio")} value={stats.expectancyRatio?.toLocaleString(getLocale()) ?? '–'} />
-            <StatCard label={t("Net expectancy")} value={statValue(stats.netExpectancy)} />
-            {manual.totalTrades > 0 && <StatCard label={t("Total PnL manual")} value={formatPnl(manual.totalPnl, currency)} />}
-          </div>
-          <p className="journal-help">{t("PnL posisi USD adalah nilai posisi dikali PnL %. Perhitungan memakai kurs tetap untuk ticker non-USD. Profit Factor membagi total untung dengan nilai absolut total rugi.")}</p>
-        </div>}
-        <JournalCharts series={realizedPnl} preferredCurrency={currency} walletHistory={wallet.history}
-          ready={ready || closedTrades.length > 0} readError={readError} />
-        {(ready || closedTrades.length > 0) && <JournalPnlCalendar series={realizedPnl} preferredCurrency={currency} trades={closedTrades} />}
-        <TradeTable
-          trades={closedTrades}
-          closed
-          manualCurrency={currency}
-          ready={ready}
-          readError={readError}
-          disabled={disabled}
-          onRemove={(trade) => confirmTradeAction('remove', trade, 'closed')}
-          onViewScreenshot={setViewingScreenshot}
-        />
-      </section>
+          </details>
+          <TradeRiskPreview form={form} levels={levels} risk={risk} equityCents={equityCents} />
+          <JournalFeedback feedback={feedback} section="entry" />
+          {!ready && <span className="journal-help" role="status">{t(readError ? 'Data akun belum bisa dimuat.' : 'Menyiapkan data akun…')}</span>}
+          {ready && account.pending && activeAction === null && <span className="journal-help" role="status">{t('Menyinkronkan data akun…')}</span>}
+        </JournalDialog>
+      )}
+      {walletMovement && <JournalWalletMovement kind={walletMovement} wallet={wallet} disabled={disabled}
+        saving={activeAction === 'wallet'} onMove={handleWalletMove} onClose={() => setWalletMovement(null)}>
+        <JournalFeedback feedback={feedback} section="wallet" />
+      </JournalWalletMovement>}
       {tradeAction && (
-        <TradeActionDialog action={tradeAction} busy={activeAction != null} disabled={disabled} feedback={feedback}
+        <TradeActionDialog action={tradeAction} quote={runningValues.get(tradeAction.trade.id)?.quote}
+          busy={activeAction != null} disabled={disabled} feedback={feedback}
           onClearFeedback={() => setFeedback(null)}
           onConfirm={(exit) => tradeAction.kind === 'close' ? handleClose(tradeAction.trade, exit) : handleRemove(tradeAction.trade, tradeAction.section)}
           onClose={() => setTradeAction(null)} />

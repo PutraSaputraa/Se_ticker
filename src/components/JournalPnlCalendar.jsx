@@ -50,6 +50,8 @@ export default function JournalPnlCalendar({ series, preferredCurrency, trades }
   const byDate = useMemo(() => tradesByDate(trades, preferredCurrency, currency), [trades, preferredCurrency, currency]);
   const days = weeks.flat().filter(Boolean);
   const inspected = days.find((cell) => cell.date === inspectedDate);
+  const activeDay = days.find((cell) => cell.date === activeDate);
+  const heatMax = Math.max(0, ...days.map((cell) => Math.abs(cell.entry?.pnl ?? 0)));
   const records = byDate.get(activeDate) ?? [];
   const startLabel = weekly && (start.slice(0, 4) === end.slice(0, 4)
     ? formatDateCompact(start) : monthDayYearFormat.format(Date.parse(start)));
@@ -127,7 +129,8 @@ export default function JournalPnlCalendar({ series, preferredCurrency, trades }
             if (!cell) return <td key={weekday} className="journal-calendar-pad" />;
             const { day, date, entry } = cell;
             return (
-              <td key={date} data-tone={entry ? tone(entry.pnl) : undefined}>
+              <td key={date} data-tone={entry ? tone(entry.pnl) : undefined}
+                style={entry && heatMax > 0 ? { '--calendar-heat': 12 + 24 * Math.abs(entry.pnl) / heatMax + '%' } : undefined}>
                 <button type="button" className="journal-calendar-day" data-date={date} data-activity={Boolean(entry)}
                   tabIndex={(inspectedDate ?? activeDate ?? (days.some((cell) => cell.date === today) ? today : days[0]?.date)) === date ? 0 : -1}
                   aria-pressed={activeDate === date} aria-current={date === today ? 'date' : undefined}
@@ -137,18 +140,27 @@ export default function JournalPnlCalendar({ series, preferredCurrency, trades }
                   onClick={() => { setActiveDate(activeDate === date ? null : date); setInspectedDate(date); }}>
                   <time dateTime={date}>{day}</time>
                   <span>{entry ? (entry.pnl > 0 ? '+' : entry.pnl < 0 ? '−' : '') + formatCompactNumber(Math.abs(entry.pnl)) : '—'}</span>
+                  {entry && <small className="journal-calendar-count">{t('{0} posisi tertutup', entry.count)}</small>}
                 </button>
               </td>
             );
           })}</tr>
         ))}</tbody>
       </table>
+      <ul className="journal-calendar-legend" role="list" aria-label={t('Legenda kalender')}>
+        <li data-tone="gain">{t('Untung')}</li><li data-tone="loss">{t('Rugi')}</li>
+        <li data-tone="flat">{t('Break-even')}</li><li>{t('Tanpa posisi')}</li>
+      </ul>
       <p className="journal-help journal-calendar-inspect">
         {inspected ? daySummary(inspected)
           : count ? t('Pilih tanggal untuk melihat posisi dan PnL.') : t('Tidak ada posisi tertutup bertanggal pada periode ini.')}
       </p>
       <div id="journal-calendar-records" className="journal-calendar-records" hidden={!activeDate}>
         {activeDate && <h4>{formatDate(activeDate)}</h4>}
+        {activeDay?.entry && <dl className="journal-calendar-selection">
+          <div><dt>{t('PnL terealisasi')}</dt><dd data-tone={tone(activeDay.entry.pnl)}>{formatPnl(activeDay.entry.pnl, currency)}</dd></div>
+          <div><dt>{t('Posisi ditutup')}</dt><dd>{activeDay.entry.count}</dd></div>
+        </dl>}
         {records.length > 0 ? <ul>{records.map(({ trade, amount }) => (
           <li key={trade.id}>
             <div>

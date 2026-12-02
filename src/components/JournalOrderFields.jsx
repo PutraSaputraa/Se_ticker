@@ -1,9 +1,27 @@
 import useTranslation from '../useTranslation.js';
 import { useId } from 'react';
 import { formatPrice } from '../format.js';
-import { journalRewardMultiples, parseJournalLeverage } from '../journal.js';
+import { journalRewardMultiples, journalSides, parseJournalLeverage } from '../journal.js';
 import { journalStopLossPercentages } from '../journalLevels.js';
 import { parseWalletUsd } from '../wallet.js';
+
+export function JournalDirection({ value, onChange, disabled }) {
+  const { t } = useTranslation();
+  const name = useId();
+  return (
+    <fieldset className="journal-direction" disabled={disabled}>
+      <legend>{t('Arah posisi')}</legend>
+      <div>
+        {Object.entries(journalSides).map(([side, { label }]) => (
+          <label key={side} data-side={side}>
+            <input type="radio" name={name} checked={value === side} onChange={() => onChange(side)} />
+            <span><span aria-hidden="true">{side === 'long' ? '↑' : '↓'}</span> {t(label)}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 export function PriceField({ label, value, onChange, describedBy, error, disabled, readOnly = false }) {
   const { t } = useTranslation();
