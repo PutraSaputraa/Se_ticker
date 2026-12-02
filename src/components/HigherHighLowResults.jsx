@@ -10,10 +10,15 @@ import TickerLink from './TickerLink.jsx';
 import WorkspaceIcon from './WorkspaceIcon.jsx';
 import '../styles/higher-high-low.css';
 
-const ratioFormat = localizedNumberFormat({ maximumFractionDigits: 2 });
+const ratioFormat = localizedNumberFormat({ maximumFractionDigits: 3 });
+const fibonacciRatios = [
+  { ratio: 0.618, kind: 'fibonacci-618' },
+  { ratio: 0.786, kind: 'fibonacci-786' },
+  { ratio: 1, kind: 'fibonacci-anchor' },
+];
 
-function retracementPrice({ retracementLevel, currency }) {
-  return consolidationPrice(retracementLevel, currency, retracementLevel < 1 ? 8 : 2);
+function retracementPrice(level, currency) {
+  return consolidationPrice(level, currency, level < 1 ? 8 : 2);
 }
 
 function HigherHighLowAnalysis({ pick, timeframe, isCrypto, onClose }) {
@@ -26,21 +31,27 @@ function HigherHighLowAnalysis({ pick, timeframe, isCrypto, onClose }) {
   const lastIndex = sessions.length - 1;
   const higherLow = swings[2];
   const higherHigh = swings[3];
-  const level = pick.retracementLevel;
-  const levelLabel = t('Fibonacci {0}', ratioFormat.format(pick.retracementRatio));
+  const scanLevel = pick.retracementLevel;
   const price = value => consolidationPrice(value, pick.currency);
   const chartReady = latest?.date === pick.date && latest?.close === pick.close
     && sessions.every(bar => bar?.date && [bar.open, bar.high, bar.low, bar.close].every(Number.isFinite))
     && swings.length === 4 && swings.every((point, index) => Number.isInteger(point?.index)
       && point.index > (swings[index - 1]?.index ?? -1) && point.index < lastIndex && Number.isFinite(point.price))
-    && Number.isFinite(level);
+    && higherHigh.price > higherLow.price && Number.isFinite(scanLevel);
+  const fibonacciLevels = chartReady ? fibonacciRatios.map(({ ratio, kind }) => ({
+    kind,
+    label: ratioFormat.format(ratio),
+    price: higherLow.price + (higherHigh.price - higherLow.price) * (1 - ratio),
+  })) : [];
   const trendLines = chartReady ? [
+    ...fibonacciLevels.map(({ kind, label, price: fibPrice }) => ({
+      kind, label: t('Fibonacci {0}', label), from: higherLow.index, to: lastIndex, start: fibPrice, end: fibPrice,
+    })),
     ...swings.slice(1).map((point, index) => ({
       kind: 'swing', label: index === 0 ? 'Struktur swing HH-HL' : undefined,
       from: swings[index].index, to: point.index, start: swings[index].price, end: point.price,
     })),
-    { kind: 'pullback', label: 'Pullback ke level', from: higherHigh.index, to: lastIndex, start: higherHigh.price, end: level },
-    { kind: 'fibonacci', label: levelLabel, from: higherLow.index, to: lastIndex, start: level, end: level },
+    { kind: 'pullback', label: 'Pullback ke pemicu scan', from: higherHigh.index, to: lastIndex, start: higherHigh.price, end: scanLevel },
   ] : [];
   const trendMarkers = chartReady ? [
     { ...higherLow, label: 'HL', position: 'below' },
@@ -68,12 +79,18 @@ function HigherHighLowAnalysis({ pick, timeframe, isCrypto, onClose }) {
         ) : <p className="research-empty">{t('Riwayat harga belum tersedia.')}</p>}
         <section className="consolidation-analysis-facts" aria-label={t('Rincian retracement')}>
           <h3>{t('Rincian retracement')}</h3>
+          <p className="consolidation-muted">{t('Tarik Fibonacci dari HL sebelum HH terakhir ke HH tersebut. Ukur retracement turun dari HH, dengan level 1 tepat di harga HL awal.')}</p>
+          {fibonacciLevels.length > 0 && (
+            <dl className="consolidation-facts hh-hl-fibonacci-levels" aria-label={t('Level Fibonacci')}>
+              {fibonacciLevels.map(({ kind, label, price: fibPrice }) => (
+                <div key={kind}><dt>{label}</dt><dd>{retracementPrice(fibPrice, pick.currency)}</dd></div>
+              ))}
+            </dl>
+          )}
           <dl className="consolidation-facts">
-            <div className="hh-hl-level"><dt>{levelLabel}</dt><dd>{retracementPrice(pick)}</dd></div>
-            <div><dt>Higher low (HL)</dt><dd>{price(higherLow?.price)}</dd></div>
-            <div><dt>Higher high (HH)</dt><dd>{price(higherHigh?.price)}</dd></div>
+            <div><dt>{t('HL awal')}</dt><dd>{retracementPrice(higherLow?.price, pick.currency)}</dd></div>
+            <div><dt>Higher high (HH)</dt><dd>{retracementPrice(higherHigh?.price, pick.currency)}</dd></div>
           </dl>
-          <p className="consolidation-muted">{t('Level diukur dari HH ke HL.')}</p>
         </section>
       </div>
     </dialog>
@@ -124,8 +141,8 @@ export default function HigherHighLowResults({ result, stale, watched, watch }) 
                 <ScannerWatchAction symbol={pick.symbol} entry={watched.get(pick.symbol)} category="hh-hl" watch={watch} />
               </div>
               <div className="consolidation-price">
-                <span>{t('Fibonacci {0}', ratioFormat.format(pick.retracementRatio))}</span>
-                <strong>{retracementPrice(pick)}</strong>
+                <span>{t('Pemicu scan {0}', ratioFormat.format(pick.retracementRatio))}</span>
+                <strong>{retracementPrice(pick.retracementLevel, pick.currency)}</strong>
               </div>
               <dl className="consolidation-facts hh-hl-card-facts">
                 <div><dt>{t('Harga tutup acuan')}</dt><dd>{consolidationPrice(pick.close, pick.currency)}</dd></div>
