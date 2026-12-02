@@ -449,7 +449,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
     <>
       <section className="research-panel recommend-panel research-config motion-enter" aria-labelledby="breakout-scanner-title">
         <header className="page-heading recommend-heading section-accent">
-          <h1 id="breakout-scanner-title">{t("Rekomendasi")}</h1>
+          <h1 id="breakout-scanner-title">{t("Pemindai")}</h1>
           <p>{t(modeDescriptions[mode])}</p>
         </header>
         <form

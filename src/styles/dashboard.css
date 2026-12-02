@@ -114,6 +114,12 @@
   font-size: 0.9rem;
 }
 
+@media (max-width: 58rem) {
+  .dashboard-page { padding-block-end: 0.75rem; }
+  .dashboard-card-header { min-height: 3.25rem; padding-inline: 0.75rem; }
+  .dashboard-list a { padding-inline: 0.75rem; }
+}
+
 @container dashboard (width < 44rem) {
   .dashboard-grid {
     grid-template-columns: minmax(0, 1fr);

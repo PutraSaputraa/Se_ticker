@@ -29,6 +29,17 @@
 
 .journal-page-header .journal-help { margin-top: 0.35rem; }
 
+@media (max-width: 58rem) {
+  .journal-page .journal-page-header {
+    padding: 0.15rem 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .journal-section-nav .journal-jump-links { scrollbar-width: none; }
+  .journal-jump-links a:focus-visible { outline-offset: -3px; }
+}
+
 .journal-section-nav {
   position: sticky;
   z-index: 4;

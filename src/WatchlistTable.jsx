@@ -5,8 +5,10 @@ import WorkspaceIcon from './components/WorkspaceIcon.jsx';
 import TableScroll from './components/TableScroll.jsx';
 import TickerLink from './components/TickerLink.jsx';
 import UpdatedValue from './components/UpdatedValue.jsx';
+import WatchlistFilters from './components/WatchlistFilters.jsx';
 import { formatDateCompact, formatVolume } from './format.js';
 import { getStage2Score, getTrendRuleStatus, trendRuleStatusLabels } from './stage2Score.js';
+import useMobileLayout from './useMobileLayout.js';
 import usePopoverPosition from './usePopoverPosition.js';
 import { hasWatchlistCategory, watchlistCategories } from './watchlist.js';
 import { strongWatchStage2, watchPriceStatus, watchVolumePass } from './watchlistSignals.js';
@@ -116,15 +118,34 @@ function useWatchlistData(symbolsKey) {
   return rows;
 }
 
-function TrendScoreBadge({ score, symbol }) {
+function TrendRuleList({ rules, values }) {
+  const { t } = useTranslation();
+  if (!Array.isArray(rules) || rules.length === 0) return <p>{t('Rincian kriteria belum tersedia.')}</p>;
+  return (
+    <ul className="watchlist-score-rules" role="list">
+      {rules.map((rule) => {
+        const status = getTrendRuleStatus(rule, values);
+        return (
+          <li key={rule.key}>
+            <span>{t(rule.label)}</span>
+            <strong data-status={status}>{t(trendRuleStatusLabels[status])}</strong>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TrendScoreBadge({ score, symbol, showProgress }) {
   const { t } = useTranslation();
   if (score === undefined) return <QuoteSkeleton label="Memuat skor Stage 2…" />;
   const display = getStage2Score(score?.passed, score?.total);
   if (!display) return <span className="research-cell-note">{t('Belum tersedia')}</span>;
-  return <TrendScoreDetails score={score} symbol={symbol} tone={display.tone} />;
+  return <TrendScoreDetails score={score} symbol={symbol} tone={display.tone}
+    progress={showProgress ? display.ratio : undefined} />;
 }
 
-function TrendScoreDetails({ score, symbol, tone }) {
+function TrendScoreDetails({ score, symbol, tone, progress }) {
   const { t } = useTranslation();
   const id = useId();
   const trigger = useRef(null);
@@ -160,6 +181,9 @@ function TrendScoreDetails({ score, symbol, tone }) {
         }}>
         <span className={`research-badge research-badge--${tone}`}>{passed}/{total}</span>
       </button>
+      {progress !== undefined && <span className="watchlist-score-progress" data-tone={tone} aria-hidden="true">
+        <span style={{ transform: `scaleX(${progress})` }} />
+      </span>}
       <div ref={popup} id={id} popover="auto" role="region" aria-label={label}
         className="watchlist-score-popover" data-positioned={open} onToggle={(event) => {
           const next = event.currentTarget.matches(':popover-open');
@@ -170,19 +194,7 @@ function TrendScoreDetails({ score, symbol, tone }) {
           <strong>{t('Tren Stage 2')} · {symbol}</strong>
           <span>{passed}/{total} {t('kriteria lolos')}</span>
         </div>
-        {Array.isArray(rules) && rules.length > 0 ? (
-          <ul className="watchlist-score-rules" role="list">
-            {rules.map((rule) => {
-              const status = getTrendRuleStatus(rule, values);
-              return (
-                <li key={rule.key}>
-                  <span>{t(rule.label)}</span>
-                  <strong data-status={status}>{t(trendRuleStatusLabels[status])}</strong>
-                </li>
-              );
-            })}
-          </ul>
-        ) : <p>{t('Rincian kriteria belum tersedia.')}</p>}
+        <TrendRuleList rules={rules} values={values} />
       </div>
     </div>
   );
@@ -210,11 +222,12 @@ function BreakoutBadge({ state }) {
   return <span className={'research-badge' + (statusTones[state] ?? '')}>{t(statusLabels[state])}</span>;
 }
 
-function PriceToWatchInput({ symbol, value, decimals, onSetWatchPrice, disabled }) {
+function PriceToWatchInput({ symbol, value, decimals, onSetWatchPrice, disabled, showLabel }) {
   const { t } = useTranslation();
   const [text, setText] = useState(value == null ? '' : String(value));
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const inputId = useId();
   const errorId = useId();
 
   useEffect(() => {
@@ -248,7 +261,9 @@ function PriceToWatchInput({ symbol, value, decimals, onSetWatchPrice, disabled 
 
   return (
     <div className="watchlist-price-editor" aria-busy={saving}>
+      {showLabel && <label htmlFor={inputId}>{t('Harga pantauan')}</label>}
       <input
+        id={inputId}
         className="ptw-input"
         type="text"
         inputMode={decimals === 0 ? 'numeric' : 'decimal'}
@@ -286,7 +301,7 @@ const priceDirections = {
 
 const starValues = [1, 2, 3, 4, 5];
 
-function WatchlistRating({ symbol, rating, onSetRating, disabled }) {
+function WatchlistRating({ symbol, rating, onSetRating, disabled, card }) {
   const { t } = useTranslation();
   const label = `Beri bintang untuk ${symbol}`;
   function selectRating(value) {
@@ -313,7 +328,12 @@ function WatchlistRating({ symbol, rating, onSetRating, disabled }) {
         ))}
       </div>
       <div className="watchlist-rating-picker">
-        <span aria-hidden="true">{rating ? '★' : '☆'}</span>
+        {card ? <span className="watchlist-card-rating-stars" aria-hidden="true">
+          {starValues.map((value) => <span key={value} className={value <= rating ? 'watchlist-star-filled' : undefined}>
+            {value <= rating ? '★' : '☆'}
+          </span>)}
+          <WorkspaceIcon name="chevron" size={13} />
+        </span> : <span aria-hidden="true">{rating ? '★' : '☆'}</span>}
         <select aria-label={t(label)} value={rating ?? ''} disabled={disabled}
           onChange={(event) => selectRating(Number(event.target.value))}>
           <option value="" disabled>{t("Bintang")}</option>
@@ -379,8 +399,11 @@ function QuoteSkeleton({ label }) {
   return <><span className="watchlist-skeleton" aria-hidden="true" /><span className="visually-hidden">{t(label)}</span></>;
 }
 
+const tableCells = ['identity', 'close', 'price', 'status', 'rating', 'stage', 'volume', 'average', 'details'];
+const cardCells = ['identity', 'close', 'rating', 'status', 'stage', 'volume', 'price', 'details'];
+
 const WatchlistRow = memo(function WatchlistRow({
-  entry, row, formatPrice, onRemove, onSetWatchPrice, onSetRating, onEditEntry, disabled, trendScore, state, volumePass, match,
+  entry, row, formatPrice, onRemove, onSetWatchPrice, onSetRating, onEditEntry, disabled, trendScore, state, volumePass, match, card,
 }) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
@@ -392,58 +415,101 @@ const WatchlistRow = memo(function WatchlistRow({
   const decimals = quote ? (['JPY', 'IDR'].includes(quote.currency) ? 0 : 2) : (symbol.endsWith('.JK') ? 0 : 2);
   const checks = quote?.buyTrigger?.volumeChecks ?? [];
   const imageAction = imageId ? 'Lihat gambar' : 'Unggah gambar';
+  const volume = Number.isFinite(quote?.volume) ? quote.volume.toLocaleString(getLocale()) : t('Belum tersedia');
+  const average = quote ? formatVolume(quote.buyTrigger?.averageVolume, { includeUnit: false }) : t('Belum tersedia');
+  const cellRole = card ? 'presentation' : undefined;
 
-  return (
-    <tbody className="watchlist-entry" data-watchlist-symbol={symbol}>
-      <tr className="watchlist-row" data-match={match}>
-        <th scope="row" className="research-instrument">
-          <div className="watchlist-symbol">
-            <TickerLink symbol={symbol} />
-            {match && <span className="watchlist-match" title={t("Memenuhi beberapa kriteria penyaringan")}>
-              <WorkspaceIcon name="check" size={15} /><span className="visually-hidden">{t("Memenuhi beberapa kriteria penyaringan")}</span>
-            </span>}
-          </div>
-          {quote?.name && quote.name !== symbol && <span className="research-cell-note research-table-company">{quote.name}</span>}
-        </th>
-        <td className="num watchlist-quote-state">
-          {quote ? <>
-            <span className={`watchlist-close ${direction?.className ?? ''}`}>
-              {direction && <span role="img" aria-label={t(direction.label)} title={t(direction.label)}>{direction.icon}</span>}
-              <UpdatedValue value={quote.close} format={(price) => formatPrice(price, quote.currency)} />
-            </span>
-            {quote.date && <time className="research-cell-note" dateTime={quote.date}>{formatDateCompact(quote.date)}</time>}
-          </> : row?.status === 'error'
-            ? <span className="research-quote-error">{t(row.message)}</span>
-            : <QuoteSkeleton label="Memuat harga dan volume…" />}
-        </td>
-        <td className="num"><PriceToWatchInput symbol={symbol} value={priceToWatch} decimals={decimals}
-          onSetWatchPrice={onSetWatchPrice} disabled={disabled || !quote} /></td>
-        <td>{state === 'loading' ? <QuoteSkeleton label="Memuat status harga pantauan…" /> : <BreakoutBadge state={state} />}</td>
-        <td><WatchlistRating symbol={symbol} rating={rating} onSetRating={onSetRating} disabled={disabled} /></td>
-        <td className="watchlist-stage"><TrendScoreBadge score={trendScore} symbol={symbol} /></td>
-        <td className="num">
-          {state === 'loading' ? <QuoteSkeleton label="Memuat harga dan volume…" /> : <>
-            <span>{Number.isFinite(quote?.volume) ? quote.volume.toLocaleString(getLocale()) : t('Belum tersedia')}</span>
-            <CheckBadgeMini passed={volumePass} />
-          </>}
-        </td>
-        <td className="num watchlist-average-volume">
-          {quote ? formatVolume(quote.buyTrigger?.averageVolume, { includeUnit: false })
-            : state === 'loading' ? <QuoteSkeleton label="Memuat harga dan volume…" /> : t('Belum tersedia')}
-        </td>
-        <td><button type="button" className="research-watch watchlist-disclosure" aria-expanded={expanded}
+  // Keep the keyed controls mounted when the table reflows into cards.
+  const cells = {
+    identity: (
+      <th key="identity" role={cellRole} scope={card ? undefined : 'row'} className="research-instrument watchlist-identity">
+        <div className="watchlist-symbol">
+          <TickerLink symbol={symbol} />
+          {match && <span className="watchlist-match" title={t('Memenuhi beberapa kriteria penyaringan')}>
+            <WorkspaceIcon name="check" size={15} /><span className="visually-hidden">{t('Memenuhi beberapa kriteria penyaringan')}</span>
+          </span>}
+        </div>
+        {quote?.name && quote.name !== symbol && <span className="research-cell-note research-table-company">{quote.name}</span>}
+      </th>
+    ),
+    close: (
+      <td key="close" role={cellRole} className="num watchlist-quote-state">
+        {quote ? <>
+          <span className={`watchlist-close ${direction?.className ?? ''}`}>
+            {direction && <span role="img" aria-label={t(direction.label)} title={t(direction.label)}>{direction.icon}</span>}
+            <UpdatedValue value={quote.close} format={(price) => formatPrice(price, quote.currency)} />
+          </span>
+          {quote.date && <time className="research-cell-note" dateTime={quote.date}>{formatDateCompact(quote.date)}</time>}
+        </> : row?.status === 'error'
+          ? <span className="research-quote-error">{t(row.message)}</span>
+          : <QuoteSkeleton label="Memuat harga dan volume…" />}
+      </td>
+    ),
+    price: (
+      <td key="price" role={cellRole} className="num watchlist-price-cell">
+        <PriceToWatchInput symbol={symbol} value={priceToWatch} decimals={decimals} showLabel={card}
+          onSetWatchPrice={onSetWatchPrice} disabled={disabled || !quote} />
+      </td>
+    ),
+    status: (
+      <td key="status" role={cellRole} className="watchlist-status-cell">
+        {state === 'loading' ? <QuoteSkeleton label="Memuat status harga pantauan…" /> : <BreakoutBadge state={state} />}
+      </td>
+    ),
+    rating: (
+      <td key="rating" role={cellRole} className="watchlist-rating-cell">
+        <WatchlistRating symbol={symbol} rating={rating} onSetRating={onSetRating} disabled={disabled} card={card} />
+      </td>
+    ),
+    stage: (
+      <td key="stage" role={cellRole} className="watchlist-stage">
+        {card && <span className="watchlist-card-metric-label">{t('Stage 2')}</span>}
+        <TrendScoreBadge score={trendScore} symbol={symbol} showProgress={card} />
+      </td>
+    ),
+    volume: (
+      <td key="volume" role={cellRole} className="num watchlist-volume-cell">
+        {card && <span className="watchlist-card-metric-label">{t('Volume')}</span>}
+        {state === 'loading' ? <QuoteSkeleton label="Memuat harga dan volume…" /> : <>
+          {!card && <span>{volume}</span>}
+          <CheckBadgeMini passed={volumePass} />
+        </>}
+      </td>
+    ),
+    average: (
+      <td key="average" role={cellRole} className="num watchlist-average-volume">
+        {state === 'loading' ? <QuoteSkeleton label="Memuat harga dan volume…" /> : average}
+      </td>
+    ),
+    details: (
+      <td key="details" role={cellRole} className="watchlist-disclosure-cell">
+        <button type="button" className="research-watch watchlist-disclosure" aria-expanded={expanded}
           aria-controls={detailsId} aria-label={`${t('Rincian')} ${symbol}`} onClick={() => {
             setVisited(true);
             setExpanded((value) => !value);
           }}>
           <WorkspaceIcon name="chevron" size={14} /> <span>{t('Rincian')}</span>
-        </button></td>
+        </button>
+      </td>
+    ),
+  };
+
+  return (
+    <tbody className="watchlist-entry" role={card ? 'listitem' : undefined} data-watchlist-symbol={symbol}>
+      <tr className="watchlist-row" role={cellRole} data-match={match}>
+        {(card ? cardCells : tableCells).map((key) => cells[key])}
       </tr>
-      <tr id={detailsId} aria-hidden={!expanded} hidden={!visited} className="watchlist-detail-row">
-        <td colSpan={9}>
+      <tr id={detailsId} role={cellRole} aria-hidden={!expanded} hidden={!visited} className="watchlist-detail-row">
+        <td role={cellRole} colSpan={9}>
           {visited && <div className="watchlist-detail-reveal" data-expanded={expanded} inert={!expanded}>
             <div className="watchlist-detail-clip">
               <div className="watchlist-details">
+                {card && <dl className="watchlist-card-volume-metrics">
+                  <div><dt>{t('Volume (lembar)')}</dt><dd>{state === 'loading'
+                    ? <QuoteSkeleton label="Memuat harga dan volume…" /> : volume}</dd></div>
+                  <div><dt>{t('Rata-rata volume')}<small>{t('50 sesi (lembar)')}</small></dt><dd>{state === 'loading'
+                    ? <QuoteSkeleton label="Memuat harga dan volume…" /> : average}</dd></div>
+                </dl>}
                 <section className="watchlist-volume-details">
                   <h3>{t('Pemeriksaan volume')}</h3>
                   {Number.isFinite(quote?.buyTrigger?.minimumVolume) && (
@@ -459,6 +525,11 @@ const WatchlistRow = memo(function WatchlistRow({
                     </li>
                   ))}</ul> : <p className="watchlist-detail-muted">{t('Belum tersedia')}</p>}
                 </section>
+                {card && <section className="watchlist-card-score-details">
+                  <h3>{t('Tren Stage 2')}</h3>
+                  {trendScore === undefined ? <QuoteSkeleton label="Memuat skor Stage 2…" />
+                    : <TrendRuleList rules={trendScore?.rules} values={trendScore?.values} />}
+                </section>}
                 <section className="watchlist-notes">
                   <h3>{t('Catatan')}</h3>
                   <WatchlistNotes entry={entry} onEdit={onEditEntry} disabled={disabled} />
@@ -495,30 +566,16 @@ const WatchlistRow = memo(function WatchlistRow({
 });
 
 const stateRank = { breakout: 0, near: 1, none: 2, unavailable: 3, loading: 3 };
-const filterLabels = {
-  stars: '5 bintang',
-  stage: 'Stage 2 ≥ 7/8',
-  volume: 'Lolos ambang volume',
-  ...watchlistCategories,
-};
-const sortLabels = {
-  rating: 'Bintang tertinggi',
-  stage: 'Skor Stage 2 tertinggi',
-  symbol: 'Ticker A–Z',
-  volume: 'Volume tertinggi',
-  status: 'Status harga pantauan',
-};
 
 export default function WatchlistTable({ entries, formatPrice, onRemove, onSetWatchPrice, onSetRating, onEditEntry, disabled }) {
   const { t } = useTranslation();
+  const mobile = useMobileLayout();
   const symbolsKey = useMemo(() => entries.map((entry) => entry.symbol).join('\n'), [entries]);
   const rows = useWatchlistData(symbolsKey);
   const trendScores = useTrendScores(symbolsKey);
   const [flags, setFlags] = useState([]);
   const [status, setStatus] = useState('all');
   const [sortBy, setSortBy] = useState('rating');
-  const allButton = useRef(null);
-  const filtered = flags.length > 0 || status !== 'all';
 
   const { ordered, pending } = useMemo(() => {
     const candidates = [];
@@ -560,44 +617,21 @@ export default function WatchlistTable({ entries, formatPrice, onRemove, onSetWa
     return { ordered, pending };
   }, [entries, rows, trendScores, flags, status, sortBy]);
 
-  function clearFilters() {
-    setFlags([]);
-    setStatus('all');
+  function applyFilters(nextFlags, nextStatus) {
+    setFlags(nextFlags);
+    setStatus(nextStatus);
   }
 
   return (
     <>
-      <div className="watchlist-filters">
-        <div className="watchlist-filter-options" role="group" aria-label={t("Filter pantauan")}>
-          <button ref={allButton} type="button" aria-pressed={!filtered} onClick={clearFilters}>{t("Semua saham")}</button>
-          {Object.entries(filterLabels).map(([flag, label]) => (
-            <button type="button" key={flag} aria-pressed={flags.includes(flag)} onClick={() => setFlags((current) => (
-              current.includes(flag) ? current.filter((value) => value !== flag) : [...current, flag]
-            ))}>{t(label)}</button>
-          ))}
-        </div>
-        <div className="watchlist-selects">
-          <label>{t("Status")}<select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="all">{t("Semua status")}</option>
-            {Object.entries(statusLabels).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}
-          </select></label>
-          <label>{t("Urutkan")}<select value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
-            {Object.entries(sortLabels).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}
-          </select></label>
-        </div>
-        <div className="watchlist-filter-summary">
-          <p role="status">{t("{0} dari {1} saham ditampilkan", ordered.length.toLocaleString(getLocale()), entries.length.toLocaleString(getLocale()))}
-            {pending && ' · ' + t("Filter masih menunggu data.")}</p>
-          {filtered && <button type="button" className="text-button" onClick={() => {
-            clearFilters();
-            allButton.current?.focus({ preventScroll: true });
-          }}>{t("Reset filter")}</button>}
-        </div>
-      </div>
+      <WatchlistFilters mobile={mobile} flags={flags} status={status} statusLabels={statusLabels} sortBy={sortBy}
+        onFilter={applyFilters} onSort={setSortBy} shown={ordered.length} total={entries.length} pending={pending} />
       {ordered.length > 0 ? (
-        <TableScroll className="research-table-scroll watchlist-table-scroll" label={t("Tabel daftar pantauan")}>
-          <table className="fund-table research-table watchlist-table">
-            <thead>
+        <TableScroll className={mobile ? 'watchlist-card-list' : 'research-table-scroll watchlist-table-scroll'}
+          scrollable={!mobile} label={t('Tabel daftar pantauan')}>
+          <table className={mobile ? 'watchlist-cards' : 'fund-table research-table watchlist-table'}
+            role={mobile ? 'list' : undefined} aria-label={mobile ? t('Daftar pantauan') : undefined}>
+            {!mobile && <thead>
               <tr>
                 <th scope="col">{t("Saham")}</th>
                 <th scope="col" className="num">{t("Harga tutup")}</th>
@@ -609,7 +643,7 @@ export default function WatchlistTable({ entries, formatPrice, onRemove, onSetWa
                 <th scope="col" className="num">{t("Rata-rata volume")}<span className="watchlist-header-note">{t('50 sesi (lembar)')}</span></th>
                 <th scope="col">{t("Rincian")}</th>
               </tr>
-            </thead>
+            </thead>}
             {ordered.map(({ entry, row, trend, state, volumePass, match }) => (
               <WatchlistRow
                 key={entry.symbol}
@@ -625,6 +659,7 @@ export default function WatchlistTable({ entries, formatPrice, onRemove, onSetWa
                 state={state}
                 volumePass={volumePass}
                 match={match}
+                card={mobile}
               />
             ))}
           </table>

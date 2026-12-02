@@ -1,6 +1,7 @@
 import useTranslation from '../useTranslation.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getLocale } from '../i18n.js';
 import WatchlistTable from '../WatchlistTable.jsx';
 import WatchlistEntryDialog from '../components/WatchlistEntryDialog.jsx';
 import WorkspaceIcon from '../components/WorkspaceIcon.jsx';
@@ -8,6 +9,7 @@ import { AccountChangeError } from '../accountData.js';
 import { formatPrice } from '../format.js';
 import { setPriceToWatch, setWatchlistRating } from '../watchlist.js';
 import '../styles/research.css';
+import '../styles/watchlist-mobile.css';
 
 export default function WatchlistPage({ account, uid }) {
   const { t } = useTranslation();
@@ -71,7 +73,10 @@ export default function WatchlistPage({ account, uid }) {
     <div className="research-workspace watchlist-page">
       <header className="page-heading page-heading--identity research-heading watchlist-heading motion-enter">
         <div>
-          <h1>{t("Pantauan saham")}</h1>
+          <h1 ref={listTitle} tabIndex={-1}>
+            <span className="watchlist-desktop-title">{t('Pantauan saham')}</span>
+            <span className="watchlist-mobile-title">{t('Daftar pantauan')}</span>
+          </h1>
           <p>{t("Bandingkan harga penutupan, volume, dan kriteria Stage 2.")}</p>
         </div>
         <Link className="scan-button" to="/">{t("Cari saham")}</Link>
@@ -79,11 +84,16 @@ export default function WatchlistPage({ account, uid }) {
 
       <section className="research-panel watchlist-panel" aria-label={t("Daftar pantauan")}>
         <div className="research-panel-heading watchlist-toolbar motion-enter motion-enter--after">
-          <h2 ref={listTitle} tabIndex={-1}>{t("Daftar pantauan")}</h2>
-          <span className="research-sync" data-state={result ? result.error ? 'error' : 'saved' : sync} role="status">
-            {sync === 'ready' && !result?.error && <WorkspaceIcon name="check" size={15} />}
-            {result ? t(result.message) : t(syncLabel)}
-          </span>
+          <h2>{t("Daftar pantauan")}</h2>
+          <div className="watchlist-sync-row">
+            {account.ready && <span className="watchlist-stock-count">
+              {t(watchlist.length === 1 ? '1 saham dipantau' : '{0} saham dipantau', watchlist.length.toLocaleString(getLocale()))}
+            </span>}
+            <span className="research-sync" data-state={result ? result.error ? 'error' : 'saved' : sync} role="status">
+              {sync === 'ready' && !result?.error && <WorkspaceIcon name="check" size={15} />}
+              {result ? t(result.message) : t(syncLabel)}
+            </span>
+          </div>
         </div>
         {watchlist.length > 0 ? (
           <WatchlistTable

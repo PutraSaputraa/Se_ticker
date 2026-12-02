@@ -1,0 +1,306 @@
+.watchlist-mobile-title, .watchlist-stock-count { display: none; }
+
+@media (max-width: 58rem) {
+  .watchlist-page { gap: 0.3rem; }
+  .watchlist-page .watchlist-heading {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .watchlist-heading :is(.watchlist-desktop-title, p, .scan-button),
+  .watchlist-toolbar h2 { display: none; }
+  .watchlist-mobile-title { display: inline; }
+  .research-panel.watchlist-panel {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .watchlist-sync-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+  }
+  .watchlist-stock-count { display: inline; }
+  .watchlist-sync-row .research-sync {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .watchlist-toolbar .research-sync[data-state="ready"] { background: transparent; }
+  .watchlist-stock-count + .research-sync::before {
+    content: "";
+    width: 3px;
+    height: 3px;
+    margin-inline-end: 0.15rem;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+
+  .watchlist-mobile-filters { display: grid; min-width: 0; gap: 0.3rem; margin-block: 0.45rem 0.6rem; }
+  .watchlist-quick-filters {
+    position: relative;
+    min-width: 0;
+  }
+  .watchlist-quick-filters::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 1rem;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--page));
+  }
+  .watchlist-quick-filters .watchlist-filter-options {
+    flex-wrap: nowrap;
+    gap: 0.4rem;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    padding: 0.15rem 1.1rem 0.15rem 0.15rem;
+  }
+  .watchlist-quick-filters .watchlist-filter-options::-webkit-scrollbar { display: none; }
+  .watchlist-quick-filters button { flex: none; white-space: nowrap; }
+  .watchlist-quick-filters button:focus-visible { outline-offset: -3px; }
+  .watchlist-mobile-controls { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  .watchlist-mobile-controls .research-watch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .watchlist-mobile-controls svg { flex: none; color: var(--muted); }
+  .watchlist-filter-count {
+    min-width: 1.25rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: 999px;
+    background: var(--workspace-action-soft);
+    color: var(--action-text);
+  }
+  .watchlist-mobile-sort { position: relative; }
+  .watchlist-mobile-sort:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .watchlist-mobile-sort select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .watchlist-mobile-filters .watchlist-filter-summary { line-height: 1.3; }
+
+  .table-scroll.watchlist-card-list { min-width: 0; overflow: visible; }
+  .watchlist-cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; width: 100%; border-spacing: 0; }
+  .watchlist-cards .watchlist-entry {
+    display: block;
+    min-width: 0;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .watchlist-cards .watchlist-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "identity close" "rating status" "stage volume" "price details";
+    align-items: center;
+  }
+  .watchlist-cards .watchlist-row > :where(th, td) { min-width: 0; padding: 0; text-align: start; }
+  .watchlist-cards .watchlist-identity { grid-area: identity; font-weight: 400; }
+  .watchlist-cards .watchlist-symbol { flex-wrap: nowrap; }
+  .watchlist-cards .watchlist-symbol .research-ticker { font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
+  .watchlist-cards .watchlist-match { flex: none; }
+  .watchlist-cards .research-table-company {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    line-height: 1.3;
+    font-size: 0.8125rem;
+  }
+  .watchlist-cards .watchlist-quote-state {
+    grid-area: close;
+    display: grid;
+    justify-items: end;
+    padding-inline-start: 0.5rem;
+    text-align: end;
+  }
+  .watchlist-cards .watchlist-quote-state > .watchlist-close {
+    max-width: 100%;
+    align-items: baseline;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.2;
+  }
+  .watchlist-cards .watchlist-close > [role="img"] { flex: none; }
+  .watchlist-cards .watchlist-quote-state time { font-size: 0.75rem; }
+  .watchlist-cards .watchlist-rating-cell { grid-area: rating; }
+  .watchlist-cards .watchlist-rating { margin: 0; }
+  .watchlist-cards .watchlist-rating-picker {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-size);
+    max-width: 100%;
+    border-radius: var(--field-radius);
+  }
+  .watchlist-cards .watchlist-rating-picker:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .watchlist-cards .watchlist-card-rating-stars {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    transform: none;
+    color: var(--muted);
+    font-size: 0.9375rem;
+  }
+  .watchlist-card-rating-stars svg { margin-inline-start: 0.2rem; }
+  .watchlist-cards .watchlist-rating-picker select { position: absolute; inset: 0; height: 100%; opacity: 0; }
+  .watchlist-cards .watchlist-status-cell { grid-area: status; text-align: end; }
+  .watchlist-cards .watchlist-status-cell .research-badge { max-width: 100%; white-space: normal; }
+  .watchlist-cards .watchlist-stage { grid-area: stage; }
+  .watchlist-cards .watchlist-volume-cell { grid-area: volume; text-align: end; }
+  .watchlist-cards .watchlist-row > :where(.watchlist-stage, .watchlist-volume-cell) {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    min-height: var(--touch-size);
+    border-block-start: 1px solid var(--border);
+  }
+  .watchlist-cards .watchlist-stage { gap: 0.2rem; }
+  .watchlist-cards .watchlist-volume-cell { flex-direction: column; justify-content: center; align-items: end; }
+  .watchlist-card-metric-label, .watchlist-card-volume-metrics dt { color: var(--muted); font-size: 0.75rem; }
+  .watchlist-card-metric-label { flex: none; }
+  .watchlist-cards .watchlist-volume-cell .research-cell-note { font-size: 0.8125rem; overflow-wrap: anywhere; }
+  .watchlist-cards .research-cell-note--support { color: color-mix(in srgb, var(--positive) 88%, var(--text)); }
+  .watchlist-cards .watchlist-score-control { align-items: center; min-width: 0; gap: 0.2rem; }
+  .watchlist-cards .watchlist-stage .research-cell-note { font-size: 0.75rem; }
+  .watchlist-score-progress {
+    width: 2.75rem;
+    height: 0.25rem;
+    min-width: 0.5rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-tint);
+  }
+  .watchlist-score-progress > span { display: block; height: 100%; background: var(--positive); transform-origin: left; }
+  .watchlist-score-progress[data-tone="warning"] > span { background: var(--warning); }
+  .watchlist-score-progress[data-tone="negative"] > span { background: var(--negative); }
+  .watchlist-cards .watchlist-price-cell { grid-area: price; padding-inline-end: 0.25rem; }
+  .watchlist-cards .watchlist-disclosure-cell { grid-area: details; text-align: end; }
+  .watchlist-cards .watchlist-disclosure { justify-content: center; min-width: var(--touch-size); }
+  .watchlist-cards .watchlist-price-editor { position: relative; }
+  .watchlist-cards .watchlist-price-editor label {
+    position: absolute;
+    inset: 0.24rem auto auto 0.55rem;
+    color: var(--muted);
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    pointer-events: none;
+  }
+  .watchlist-cards .ptw-input {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--touch-size);
+    padding: 0.95rem 0.55rem 0.15rem;
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    background: var(--field);
+    color: var(--text);
+    font-size: 1rem;
+  }
+  .watchlist-cards .watchlist-price-editor p { margin-top: 0.25rem; }
+  .watchlist-cards .ptw-input[aria-invalid="true"] { border-color: var(--danger); }
+
+  .watchlist-cards .watchlist-detail-row:not([hidden]),
+  .watchlist-cards .watchlist-detail-row > td { display: block; padding: 0; }
+  .watchlist-cards .watchlist-detail-reveal { position: static; width: 100%; }
+  .watchlist-cards .watchlist-details {
+    display: grid;
+    gap: 0.65rem;
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
+  }
+  .watchlist-card-volume-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+  }
+  .watchlist-card-volume-metrics small { display: block; font-size: inherit; }
+  .watchlist-card-volume-metrics dd { margin: 0.1rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
+  .watchlist-card-score-details { font-size: 0.8125rem; }
+  .watchlist-card-score-details p { color: var(--muted); }
+  .watchlist-cards .watchlist-detail-muted { font-size: 0.8125rem; }
+
+  .watchlist-filter-sheet {
+    position: fixed;
+    inset: auto 0 0;
+    width: min(34rem, 100%);
+    max-width: none;
+    max-height: min(88dvh, calc(var(--workspace-viewport-height, 100dvh) - 0.75rem));
+    margin: 0 auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--workspace-card-radius) var(--workspace-card-radius) 0 0;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .watchlist-filter-sheet::backdrop { background: var(--backdrop); }
+  .watchlist-filter-sheet form { display: flex; flex-direction: column; max-height: inherit; }
+  .watchlist-sheet-header, .watchlist-sheet-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: none;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+  .watchlist-sheet-header { border-block-end: 1px solid var(--border); }
+  .watchlist-sheet-header h2 { font-size: 1.125rem; }
+  .watchlist-sheet-close {
+    display: grid;
+    place-items: center;
+    min-width: var(--touch-size);
+    min-height: var(--touch-size);
+    padding: 0;
+    border: 0;
+    border-radius: var(--field-radius);
+    background: transparent;
+    color: var(--muted);
+  }
+  .watchlist-sheet-options {
+    display: grid;
+    gap: 0.75rem;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0.75rem;
+  }
+  .watchlist-sheet-options fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .watchlist-sheet-options legend { margin-bottom: 0.25rem; color: var(--muted); font-size: 0.8125rem; font-weight: 650; }
+  .watchlist-sheet-options label { width: 100%; }
+  .watchlist-sheet-actions { border-block-start: 1px solid var(--border); padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+  .watchlist-sheet-actions .scan-button { flex: 1; }
+}
+
+@media (42rem <= width <= 58rem) {
+  .watchlist-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
+
+@media (max-width: 58rem) and (prefers-reduced-motion: no-preference) {
+  .watchlist-filter-sheet[open] { animation: watchlist-sheet-enter var(--motion-page) var(--motion-ease); }
+}
+
+@keyframes watchlist-sheet-enter { from { transform: translateY(1rem); opacity: 0; } to { transform: none; opacity: 1; } }

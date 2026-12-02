@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigationType 
 import { signOut } from 'firebase/auth';
 import { auth } from './firebase.js';
 import useAccountData from './useAccountData.js';
+import useMobileLayout from './useMobileLayout.js';
 import { clearLegacyData, mergeLegacyData, readLegacyData } from './accountData.js';
 import BrandMark from './components/BrandMark.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
@@ -22,7 +23,7 @@ const navigation = [
   { to: '/', name: 'Dashboard', icon: 'dashboard' },
   { to: '/watchlist', name: 'Pantauan', icon: 'watch' },
   { action: 'search' },
-  { to: '/rekomendasi', name: 'Rekomendasi', mobile: 'Riset', icon: 'scan' },
+  { to: '/rekomendasi', name: 'Pemindai', icon: 'scan' },
   { to: '/jurnal', name: 'Jurnal', icon: 'journal' },
 ];
 
@@ -82,7 +83,7 @@ function WorkspaceNav({ account, initialTicker, searchKey }) {
   return (
     <nav className="workspace-nav" ref={nav} aria-label={t("Menu utama")}>
       <span className="workspace-nav-highlight" ref={highlight} aria-hidden="true" />
-      {navigation.map(({ to, name, mobile, icon, action }) => action === 'search' ? (
+      {navigation.map(({ to, name, icon, action }) => action === 'search' ? (
         <NavbarSearch key={`search-${searchKey}`} initialTicker={initialTicker} account={account} />
       ) : (
         <NavLink
@@ -94,7 +95,6 @@ function WorkspaceNav({ account, initialTicker, searchKey }) {
         >
           <WorkspaceIcon name={icon} />
           <span className="workspace-nav-name">{t(name)}</span>
-          <span className="workspace-nav-mobile" aria-hidden="true">{t(mobile ?? name)}</span>
         </NavLink>
       ))}
     </nav>
@@ -103,6 +103,7 @@ function WorkspaceNav({ account, initialTicker, searchKey }) {
 
 function TopBar({ user, account }) {
   const { t } = useTranslation();
+  const mobile = useMobileLayout();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const [editingUsername, setEditingUsername] = useState(false);
@@ -130,6 +131,31 @@ function TopBar({ user, account }) {
       root.style.removeProperty('--header-height');
     };
   }, []);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!mobile || !viewport) return;
+    const bar = header.current;
+    const root = document.documentElement;
+    function updateViewport() {
+      const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+      const keyboardOpen = editing && Math.abs(viewport.scale - 1) < 0.05
+        && root.clientHeight - viewport.height > 100;
+      bar.toggleAttribute('data-keyboard-open', keyboardOpen);
+      root.style.setProperty('--workspace-viewport-height', `${Math.round(viewport.height)}px`);
+    }
+    updateViewport();
+    viewport.addEventListener('resize', updateViewport);
+    document.addEventListener('focusin', updateViewport);
+    document.addEventListener('focusout', updateViewport);
+    return () => {
+      viewport.removeEventListener('resize', updateViewport);
+      document.removeEventListener('focusin', updateViewport);
+      document.removeEventListener('focusout', updateViewport);
+      bar.removeAttribute('data-keyboard-open');
+      root.style.removeProperty('--workspace-viewport-height');
+    };
+  }, [mobile]);
 
   useEffect(() => {
     function closeOutside(event) {
@@ -182,7 +208,7 @@ function TopBar({ user, account }) {
                   event.currentTarget.querySelector('summary').focus();
                 }
               }}>
-              <summary aria-label={username} title={username}>
+              <summary aria-label={mobile ? t('Akun {0}', username) : username} title={username}>
                 <WorkspaceIcon name="account" size={17} />
                 <span className="account-name" dir="auto">{username}</span>
                 <span className="account-chevron"><WorkspaceIcon name="chevron" size={14} /></span>
@@ -196,6 +222,10 @@ function TopBar({ user, account }) {
                   disabled={signingOut} onClick={editUsername}>
                   <WorkspaceIcon name="edit" size={16} /> {t('Ubah username')}
                 </button>
+                {mobile && <div className="account-language">
+                  <span>{t('Bahasa')}</span>
+                  <LanguageSwitcher fullLabels />
+                </div>}
                 <button type="button" className="account-signout" disabled={signingOut} onClick={handleSignOut}>
                   {signingOut ? t("Keluar…") : t("Keluar")}
                 </button>

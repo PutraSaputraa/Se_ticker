@@ -27,6 +27,7 @@ export default function NavbarSearch({ initialTicker, account }) {
 
   function closeAndFocus() {
     setOpen(false);
+    if (input.current === document.activeElement) input.current?.blur();
     trigger.current?.focus({ preventScroll: true });
   }
 
@@ -70,6 +71,12 @@ export default function NavbarSearch({ initialTicker, account }) {
       <div className="navbar-search-backdrop" aria-hidden="true" onClick={closeAndFocus} />
       <div className="navbar-search-panel" id={panelId} inert={!open}>
         <div className="navbar-search-panel-content">
+          <div className="navbar-search-mobile-header">
+            <strong>{searchLabel}</strong>
+            <button type="button" aria-label={t('Tutup pencarian')} onClick={closeAndFocus}>
+              <WorkspaceIcon name="close" size={20} />
+            </button>
+          </div>
           {formKey > 0 && (
             <SearchForm
               key={formKey}
