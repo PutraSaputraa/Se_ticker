@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import CandlestickChart from '../CandlestickChart.jsx';
-import { consolidationSessionDate } from '../consolidationView.js';
+import { consolidationSessionDate, dailyWeeklyTimeframes } from '../consolidationView.js';
 import { formatDate, formatDateCompact, formatPrice, formatVolume } from '../format.js';
 import { localizedNumberFormat } from '../i18n.js';
 import useTranslation from '../useTranslation.js';
@@ -8,8 +8,6 @@ import ScannerWatchAction from './ScannerWatchAction.jsx';
 import TableScroll from './TableScroll.jsx';
 import TickerLink from './TickerLink.jsx';
 import '../styles/golden-cross.css';
-
-export const goldenCrossTimeframes = { daily: 'Harian', weekly: 'Mingguan' };
 
 const countFormat = localizedNumberFormat();
 const directions = [
@@ -231,7 +229,7 @@ export default function GoldenCrossResults({ result, method, onMethodChange, sta
       <header className="research-panel-heading">
         <div className="section-accent">
           <h2 id="cross-results-title" ref={title} tabIndex={-1}>{t('Hasil Golden Cross dan Death Cross')}</h2>
-          <p>{[t(goldenCrossTimeframes[result.timeframe]), t(result.universe), coverage].filter(Boolean).join(' · ')}</p>
+          <p>{[t(dailyWeeklyTimeframes[result.timeframe]), t(result.universe), coverage].filter(Boolean).join(' · ')}</p>
         </div>
         <div className="candle-timeframe" role="group" aria-label={t('Jenis moving average')}>
           {['SMA', 'EMA'].map(value => (

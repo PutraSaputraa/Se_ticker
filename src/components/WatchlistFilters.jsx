@@ -21,7 +21,7 @@ const filterGroups = [
   ['Bintang', ['stars']],
   ['Stage 2', ['stage']],
   ['Volume', ['volume']],
-  ['Pola teknikal', ['consolidation', 'falling-wedge', 'golden-cross', 'death-cross']],
+  ['Pola teknikal', ['consolidation', 'falling-wedge', 'golden-cross', 'death-cross', 'hh-hl']],
   ['Kuantitatif', ['quantitative']],
 ];
 

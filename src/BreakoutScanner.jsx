@@ -5,14 +5,15 @@ import { defaultBreakoutParams } from '../netlify/functions/shared/breakoutLogic
 import { volumeLookback as wedgeVolumeLookback } from '../netlify/functions/shared/sessionLogic.js';
 import ConsolidationResults from './components/ConsolidationResults.jsx';
 import FallingWedgeResults from './components/FallingWedgeResults.jsx';
-import GoldenCrossResults, { goldenCrossTimeframes } from './components/GoldenCrossResults.jsx';
+import GoldenCrossResults from './components/GoldenCrossResults.jsx';
+import HigherHighLowResults from './components/HigherHighLowResults.jsx';
 import WatchAction from './components/ScannerWatchAction.jsx';
 import TableScroll from './components/TableScroll.jsx';
 import TickerLink from './components/TickerLink.jsx';
 import ResearchRequestStatus, { ResearchProgress } from './components/ResearchRequestStatus.jsx';
 import UpdatedValue from './components/UpdatedValue.jsx';
 import { formatDateCompact, formatPct } from './format.js';
-import { consolidationTimeframes } from './consolidationView.js';
+import { consolidationTimeframes, dailyWeeklyTimeframes } from './consolidationView.js';
 import { hasWatchlistCategory, watchlistCategories } from './watchlist.js';
 
 import { requestScanResult, requestScanStop } from './scanRequest.js';
@@ -46,7 +47,7 @@ const marketsWithCrypto = [
   ...regions.slice(1),
 ];
 
-const cryptoModes = new Set(['consolidation', 'falling-wedge', 'golden-cross']);
+const cryptoModes = new Set(['consolidation', 'falling-wedge', 'golden-cross', 'hh-hl']);
 const cryptoCloseLabels = {
   daily: 'Candle harian kripto tutup pukul 00.00 UTC.',
   weekly: 'Candle mingguan kripto tutup Senin pukul 00.00 UTC.',
@@ -58,6 +59,14 @@ const modeDescriptions = {
   consolidation: 'Cari aset yang masih bergerak di antara zona support dan resistance.',
   'falling-wedge': 'Cari pola Falling Wedge harian dengan breakout bervolume dan konfirmasi penutupan pekan.',
   'golden-cross': 'Cari Golden Cross dan Death Cross SMA serta EMA 50/200 pada candle yang sudah tutup.',
+  'hh-hl': 'Cari tren naik yang menyentuh retracement Fibonacci 0,68 pada candle terakhir yang sudah tutup.',
+};
+
+const scanResultMessages = {
+  consolidation: ['1 kandidat konsolidasi ditemukan', '{0} kandidat konsolidasi ditemukan'],
+  'falling-wedge': ['1 Falling Wedge terkonfirmasi ditemukan', '{0} Falling Wedge terkonfirmasi ditemukan'],
+  'golden-cross': ['1 sinyal ditemukan', '{0} sinyal ditemukan'],
+  'hh-hl': ['1 kandidat HH-HL ditemukan', '{0} kandidat HH-HL ditemukan'],
 };
 
 const scanPhases = {
@@ -267,8 +276,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
   const [mode, setMode] = useState('scan');
   const [stockRegion, setStockRegion] = useState('auto');
   const [scanCrypto, setScanCrypto] = useState(false);
-  const [consolidationTimeframe, setConsolidationTimeframe] = useState('daily');
-  const [crossTimeframe, setCrossTimeframe] = useState('daily');
+  const [timeframeByMode, setTimeframeByMode] = useState({});
   const [crossMethod, setCrossMethod] = useState('SMA');
   const [request, setRequest] = useState({ status: 'idle' });
   const [lastResult, setLastResult] = useState(null);
@@ -280,11 +288,12 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
   const isConsolidation = mode === 'consolidation';
   const isWedge = mode === 'falling-wedge';
   const isCross = mode === 'golden-cross';
+  const isHigherHighLow = mode === 'hh-hl';
   const supportsCrypto = cryptoModes.has(mode);
   const region = supportsCrypto && scanCrypto ? 'crypto' : stockRegion;
-  const timeframes = isCross ? goldenCrossTimeframes : consolidationTimeframes;
-  const usesTimeframe = isConsolidation || isCross;
-  const timeframe = isCross ? crossTimeframe : consolidationTimeframe;
+  const timeframes = isConsolidation ? consolidationTimeframes : dailyWeeklyTimeframes;
+  const usesTimeframe = isConsolidation || isCross || isHigherHighLow;
+  const timeframe = timeframeByMode[mode] ?? 'daily';
   const watched = useMemo(() => new Map(watchlist.map((entry) => [entry.symbol, entry])), [watchlist]);
   const syncingWatch = watchRequest?.status === 'saved'
     && hasWatchlistCategory(watched.get(watchRequest.symbol), watchRequest.category) !== watchRequest.watching;
@@ -377,10 +386,11 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
         || (data.region != null && data.region !== region))) {
         throw new Error('Hasil pemindaian Falling Wedge belum lengkap. Coba lagi.');
       }
-      if (isCross && (data.mode !== scanMode || data.timeframe !== timeframe
+      if ((isCross || isHigherHighLow) && (data.mode !== scanMode || data.timeframe !== timeframe
         || data.region !== region || !Array.isArray(data.results)
         || !Number.isSafeInteger(data.checked) || !Number.isSafeInteger(data.scanned))) {
-        throw new Error('Hasil pemindaian Golden Cross belum lengkap. Coba lagi.');
+        throw new Error(isCross ? 'Hasil pemindaian Golden Cross belum lengkap. Coba lagi.'
+          : 'Hasil pemindaian HH-HL belum lengkap. Coba lagi.');
       }
       setLastResult({
         mode, region, timeframe,
@@ -414,8 +424,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
 
   function changeTimeframe(next) {
     if (activeScan.current || next === timeframe) return;
-    if (isCross) setCrossTimeframe(next);
-    else setConsolidationTimeframe(next);
+    setTimeframeByMode(current => ({ ...current, [mode]: next }));
     setRequest({ status: 'idle' });
   }
 
@@ -426,10 +435,9 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
   const ai = result?.ai;
   const scopeCount = Number.isFinite(result?.scanned) && t('{0} saham dalam cakupan', countFormat.format(result.scanned));
   const scanScope = [t(result?.universe), scopeCount].filter(Boolean).join(' · ');
-  const resultSummary = isConsolidation ? t(results.length === 1 ? '1 kandidat konsolidasi ditemukan' : '{0} kandidat konsolidasi ditemukan', countFormat.format(results.length))
-    : isWedge ? t(results.length === 1 ? '1 Falling Wedge terkonfirmasi ditemukan' : '{0} Falling Wedge terkonfirmasi ditemukan', countFormat.format(results.length))
-      : isCross ? t(results.length === 1 ? '1 sinyal ditemukan' : '{0} sinyal ditemukan', countFormat.format(results.length))
-        : t('{0}{1} kandidat ditampilkan', scanScope ? `${scanScope} · ` : '', results.length);
+  const resultSummary = scanResultMessages[mode]
+    ? t(scanResultMessages[mode][results.length === 1 ? 0 : 1], countFormat.format(results.length))
+    : t('{0}{1} kandidat ditampilkan', scanScope ? `${scanScope} · ` : '', results.length);
   const resultTitle = finished ? 'Hasil scan matematis' : 'Hasil scan sebelumnya';
   const scanLabel = 'Pemindaian';
   const progress = request.progress;
@@ -464,6 +472,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
                 { value: 'consolidation', label: 'Konsolidasi' },
                 { value: 'falling-wedge', label: 'Falling Wedge Pattern' },
                 { value: 'golden-cross', label: 'Golden Cross' },
+                { value: 'hh-hl', label: 'HH-HL' },
               ].map(({ value, label }) => (
                 <button
                   key={value}
@@ -560,6 +569,9 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
       {result && isCross && (
         <GoldenCrossResults result={result} method={crossMethod} onMethodChange={setCrossMethod}
           stale={!finished} watched={watched} watch={watch} />
+      )}
+      {result && isHigherHighLow && (
+        <HigherHighLowResults key={region + ':' + timeframe} result={result} stale={!finished} watched={watched} watch={watch} />
       )}
       {result && mode === 'scan' && (
         <section className="research-panel recommend-panel" aria-labelledby="research-results-title">

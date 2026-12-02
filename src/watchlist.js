@@ -7,6 +7,7 @@ export const watchlistCategories = {
   'falling-wedge': 'Falling Wedge',
   'golden-cross': 'Golden Cross',
   'death-cross': 'Death Cross',
+  'hh-hl': 'HH-HL',
   quantitative: 'Kuantitatif',
 };
 const categoryIds = Object.keys(watchlistCategories);

@@ -15,6 +15,7 @@ import {
 import { analyzeBaseBreakout } from './breakoutLogic.js';
 import { consolidationCloses, consolidationWeeks, cryptoConsolidationWeeks, evaluateConsolidation } from './consolidationLogic.js';
 import { cryptoWedgeWeek, evaluateFallingWedge, latestCompletedWedgeWeek } from './fallingWedgeLogic.js';
+import { evaluateHigherHighLow } from './higherHighLow.js';
 import { findMovingAverageCrosses } from './movingAverageCross.js';
 import { cryptoUniverse, getScannerUniverse, getUniverse, universeRegions } from './universe.js';
 import { fetchFundamentals } from './fundamentals.js';
@@ -26,14 +27,14 @@ const fetchTimeoutMs = 8_000;
 const aiTimeoutMs = 120_000;
 const webSearchTimeoutMs = 15_000;
 const maxScanResults = 10;
-const consolidationScans = new Map([
-  ['consolidation-daily', { timeframe: 'daily', range: '1y', interval: '1d' }],
-  ['consolidation-weekly', { timeframe: 'weekly', range: '1y', interval: '1d' }],
-  ['consolidation-monthly', { timeframe: 'monthly', range: '5y', interval: '1mo' }],
-]);
-const crossScans = new Map([
-  ['golden-cross-daily', { timeframe: 'daily', range: '5y' }],
-  ['golden-cross-weekly', { timeframe: 'weekly', range: '10y' }],
+const priceScans = new Map([
+  ['consolidation-daily', { pattern: 'consolidation', timeframe: 'daily', range: '1y' }],
+  ['consolidation-weekly', { pattern: 'consolidation', timeframe: 'weekly', range: '1y' }],
+  ['consolidation-monthly', { pattern: 'consolidation', timeframe: 'monthly', range: '5y', interval: '1mo' }],
+  ['golden-cross-daily', { pattern: 'golden-cross', timeframe: 'daily', range: '5y' }],
+  ['golden-cross-weekly', { pattern: 'golden-cross', timeframe: 'weekly', range: '10y' }],
+  ['hh-hl-daily', { pattern: 'hh-hl', timeframe: 'daily', range: '1y' }],
+  ['hh-hl-weekly', { pattern: 'hh-hl', timeframe: 'weekly', range: '2y' }],
 ]);
 
 const noKeyError = 'Kunci API Kenari belum dikonfigurasi di server.';
@@ -62,8 +63,12 @@ function regionsFor(region) {
   return [region === 'crypto' || universeRegions.includes(region) ? region : 'auto'];
 }
 
+function isPatternScan(mode) {
+  return mode === 'falling-wedge' || priceScans.has(mode);
+}
+
 function countsTickers(mode) {
-  return mode === 'scan' || mode === 'falling-wedge' || consolidationScans.has(mode) || crossScans.has(mode);
+  return mode === 'scan' || isPatternScan(mode);
 }
 
 function getScanUniverse(region, mode) {
@@ -80,8 +85,8 @@ export function scanScopeTotal(mode, region) {
 }
 
 export function scanRegionError(mode, region) {
-  if (region !== 'crypto' || consolidationScans.has(mode) || crossScans.has(mode) || mode === 'falling-wedge') return null;
-  return 'Pilih Konsolidasi, Falling Wedge Pattern, atau Golden Cross untuk memindai kripto.';
+  if (region !== 'crypto' || isPatternScan(mode)) return null;
+  return 'Pilih Konsolidasi, Falling Wedge Pattern, Golden Cross, atau HH-HL untuk memindai kripto.';
 }
 
 export function scanWaitMs(mode, region) {
@@ -90,12 +95,12 @@ export function scanWaitMs(mode, region) {
     return total + batches * fetchTimeoutMs;
   }, 0);
   if (mode === 'growth') return yahooWaitMs + regionsFor(region).length * fetchTimeoutMs + 30_000;
-  if (consolidationScans.has(mode) || crossScans.has(mode) || mode === 'falling-wedge') return yahooWaitMs + 30_000;
+  if (isPatternScan(mode)) return yahooWaitMs + 30_000;
   return mode === 'screener' ? 2 * yahooWaitMs + 30_000 : yahooWaitMs + aiTimeoutMs + 30_000;
 }
 
 export function scanMode(value) {
-  return consolidationScans.has(value) || crossScans.has(value) || ['research', 'screener', 'growth', 'falling-wedge'].includes(value) ? value : 'scan';
+  return isPatternScan(value) || ['research', 'screener', 'growth'].includes(value) ? value : 'scan';
 }
 
 const kenariHeaders = (apiKey) => ({
@@ -103,7 +108,7 @@ const kenariHeaders = (apiKey) => ({
   'Content-Type': 'application/json',
 });
 
-async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, signal } = {}) {
+async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, signal, includeIncompleteBars } = {}) {
   const query = new URLSearchParams({ range, interval });
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${query}`;
 
@@ -136,7 +141,7 @@ async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, s
   } else if (monthly || cryptoDay) {
     index = sessions.findLastIndex(({ date }) => date < marketPeriod);
   } else {
-    index = latestCompletedIndex(sessions, result.meta, marketDate);
+    index = latestCompletedIndex(sessions, result.meta, marketDate, { includeIncompleteBars });
   }
   if (index < 0) return null;
 
@@ -180,9 +185,8 @@ function toPick(evaluated, analysis) {
 async function scanRegion(region, mode, signal, recordTicker) {
   const { name, symbols, currency } = getScanUniverse(region, mode);
   const cryptoDay = region === 'crypto' ? new Date().toISOString().slice(0, 10) : null;
-  const consolidation = consolidationScans.get(mode);
-  const crossScan = crossScans.get(mode);
-  const priceScan = consolidation ?? crossScan;
+  const priceScan = priceScans.get(mode);
+  const consolidation = priceScan?.pattern === 'consolidation';
   const fallingWedge = mode === 'falling-wedge';
   let cursor = 0;
   const referenceSessions = new Set();
@@ -198,7 +202,7 @@ async function scanRegion(region, mode, signal, recordTicker) {
 
     const evaluated = await fetchPriceSessions(
       symbol, priceScan?.range ?? (mode === 'screener' || fallingWedge ? '1y' : '9mo'),
-      { interval: priceScan?.interval, cryptoDay, signal },
+      { interval: priceScan?.interval, cryptoDay, signal, includeIncompleteBars: priceScan?.pattern === 'hh-hl' },
     );
     if (!evaluated) return false;
 
@@ -232,25 +236,29 @@ async function scanRegion(region, mode, signal, recordTicker) {
           const endIndex = completedCryptoWeekIndex(sessions, cryptoDay);
           sessions = consolidation ? cryptoConsolidationWeeks(sessions, endIndex)
             : cryptoWeeks(sessions, endIndex).map(week => {
-              // The scanner uses the Sunday close even when the rest of the week is incomplete.
+              // Preserve the Sunday close for moving averages. OHLC patterns reject this partial week.
               if (week.length === 7) return summarizeWeeklyCandle(week);
               const { date, close } = week.at(-1);
               return { date, close };
             });
         } else {
-          sessions = consolidationWeeks(sessions, index, evaluated.marketDay, { includeOhlcv: Boolean(crossScan) });
+          sessions = consolidationWeeks(sessions, index, evaluated.marketDay, { includeOhlcv: !consolidation });
         }
         index = sessions.length - 1;
       }
       const { date, close } = sessions[index] ?? {};
       if (!Number.isFinite(close)) return false;
       const instrument = { symbol: evaluated.symbol, name: evaluated.name, currency: evaluated.currency ?? currency, universe: name, date, close };
-      if (crossScan) {
+      if (priceScan.pattern === 'golden-cross') {
         const signals = findMovingAverageCrosses(sessions, index, { includeCandles: true });
         if (signals === null) return false;
         for (const crossSignal of signals) picks.push({ ...instrument, ...crossSignal });
+      } else if (priceScan.pattern === 'hh-hl') {
+        const evaluation = evaluateHigherHighLow(sessions, index);
+        if (!evaluation) return false;
+        if (evaluation.match) picks.push({ ...instrument, ...evaluation.match });
       } else {
-        const evaluation = evaluateConsolidation(sessions, index, consolidation.timeframe);
+        const evaluation = evaluateConsolidation(sessions, index, priceScan.timeframe);
         if (!evaluation) return false;
         const { range } = evaluation;
         if (range) picks.push({ ...instrument, ...range, closes: consolidationCloses(sessions, index, range.duration) });
@@ -310,8 +318,8 @@ async function scanMath(regions, mode, { signal, onProgress }) {
   const rows = results.flatMap(result => result.picks);
   const universeName = regions.length === 1 ? results[0].universeName : `${regions.length} bursa`;
   const counts = { scanned: total, checked, failed: processed - checked };
-  if (consolidationScans.has(mode) || crossScans.has(mode) || mode === 'falling-wedge') {
-    const sort = consolidationScans.has(mode)
+  if (isPatternScan(mode)) {
+    const sort = priceScans.get(mode)?.pattern === 'consolidation'
       ? (a, b) => b.insideRatio - a.insideRatio || b.duration - a.duration || a.symbol.localeCompare(b.symbol)
       : (a, b) => b.date.localeCompare(a.date) || (mode === 'falling-wedge' && b.volumeRatio - a.volumeRatio) || a.symbol.localeCompare(b.symbol);
     const referenceSessions = [...new Set(results.flatMap(result => [...result.referenceSessions]))].sort();
@@ -517,10 +525,10 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
       scanned, checked, failed, referenceSessions, volumeLookback, results: picks,
     };
   }
-  const consolidation = consolidationScans.get(mode);
-  const priceScan = consolidation ?? crossScans.get(mode);
+  const priceScan = priceScans.get(mode);
   if (priceScan) {
-    if (consolidation && !checked) throw new Error('Data harga konsolidasi belum tersedia.');
+    if (!checked && priceScan.pattern === 'consolidation') throw new Error('Data harga konsolidasi belum tersedia.');
+    if (!checked && priceScan.pattern === 'hh-hl') throw new Error('Data harga HH-HL belum tersedia.');
     return {
       mode, language, region: regionParam, universe: universeName, timeframe: priceScan.timeframe,
       scanned, checked, failed, referenceSessions, results: picks,

@@ -971,7 +971,7 @@
 
 .research-mode .candle-timeframe {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: stretch;
   gap: 0.15rem;
   padding: 0.125rem;
@@ -1221,6 +1221,7 @@
 
 @container (max-width: 34rem) {
   .research-mode .candle-timeframe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .research-mode .candle-timeframe-btn:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 @container (width < 49rem) {

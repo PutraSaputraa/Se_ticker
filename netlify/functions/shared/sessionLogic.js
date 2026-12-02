@@ -91,7 +91,7 @@ export function readSessions(timestamps, quote, marketDate) {
   return [...sessions.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function latestCompletedIndex(sessions, meta, marketDate) {
+export function latestCompletedIndex(sessions, meta, marketDate, { includeIncompleteBars = false } = {}) {
   const now = Date.now();
   const today = marketDate.format(now);
   const regularEnd = meta?.currentTradingPeriod?.regular?.end;
@@ -107,7 +107,7 @@ export function latestCompletedIndex(sessions, meta, marketDate) {
   // Yahoo bisa mengirim bar sesi yang sudah tutup sebelum semua harga tersedia.
   return sessions.findLastIndex(({ date, open, high, low, close }) =>
     (date < today || (todayClosed && date === today))
-    && [open, high, low, close].every(Number.isFinite));
+    && (includeIncompleteBars || [open, high, low, close].every(Number.isFinite)));
 }
 
 export function calculateBuyTrigger(sessions, index) {

@@ -1,0 +1,26 @@
+.hh-hl-card-facts {
+  padding-block-start: 0.65rem;
+  border-block-start: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.hh-hl-inspect { margin-block-start: auto; }
+
+.hh-hl-analysis {
+  --hh-hl-swing: #6c41ad;
+  --candle-marker-color: var(--hh-hl-swing);
+  --hh-hl-fibonacci: var(--action-text);
+}
+
+:root[data-theme="dark"] .hh-hl-analysis { --hh-hl-swing: #c6a4ff; }
+
+.hh-hl-analysis .hh-hl-level { grid-column: 1 / -1; }
+.hh-hl-analysis .hh-hl-level dd { color: var(--hh-hl-fibonacci); }
+.hh-hl-analysis .candle-trend { stroke-width: 2; pointer-events: none; }
+.hh-hl-analysis :is(.candle-trend--swing, .candle-trend--pullback) { stroke: var(--hh-hl-swing); }
+.hh-hl-analysis .candle-trend--pullback { stroke-dasharray: 3 3; }
+.hh-hl-analysis .candle-trend--fibonacci { stroke: var(--hh-hl-fibonacci); stroke-dasharray: 7 4; }
+.hh-hl-analysis :is(.candle-legend--swing, .candle-legend--pullback)::before { border-color: var(--hh-hl-swing); }
+.hh-hl-analysis .candle-legend--swing::before { border-top-style: solid; }
+.hh-hl-analysis .candle-legend--pullback::before { border-top-style: dotted; }
+.hh-hl-analysis .candle-legend--fibonacci::before { border-color: var(--hh-hl-fibonacci); }

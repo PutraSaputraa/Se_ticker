@@ -118,7 +118,8 @@ function ChartHeader({ id, count, timeframe, selectedRange, ranges, onTimeframeC
 export default function CandlestickChart({
   sessions, referenceDate, buyLevel, sellLevel, averageVolume, formatPrice, formatDate, formatVolume,
   timeframe = '1d', selectedRange = timeframe, onTimeframeChange, ranges, loading, error, onRetry,
-  trendLines = [], movingAverages = noMovingAverages, referenceLabel = 'Sesi acuan', highlightHistoricalReference = false, markReference = false,
+  trendLines = [], trendMarkers = [], movingAverages = noMovingAverages,
+  referenceLabel = 'Sesi acuan', highlightHistoricalReference = false, markReference = false,
 }) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -165,6 +166,7 @@ export default function CandlestickChart({
   const trends = trendLines.filter(({ from, to, start, end }) =>
     Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to > from && to < sessions.length
     && Number.isFinite(start) && Number.isFinite(end));
+  const trendLegend = trends.filter(({ label }) => label);
   const overlayPrices = [
     ...trends.flatMap(({ start, end }) => [start, end]),
     ...movingAverages.flatMap(({ values }) => values.filter(Number.isFinite)),
@@ -184,6 +186,8 @@ export default function CandlestickChart({
     { label: 'Sell Trigger', type: 'sell', level: sellLevel },
   ].filter(({ level }) => Number.isFinite(level));
   const isOnScale = (level) => level >= floor && level <= ceiling;
+  const markers = trendMarkers.filter(({ index, price }) =>
+    Number.isInteger(index) && index >= 0 && index < sessions.length && isOnScale(price));
   const hasAverage = Number.isFinite(averageVolume);
   const maxVolume = Math.max(...sessions.map(({ volume }) => volume ?? 0), hasAverage ? averageVolume : 0) || 1;
   const volumeY = (volume) => 100 * (1 - volume / (maxVolume * 1.06));
@@ -225,7 +229,7 @@ export default function CandlestickChart({
           ))}
         </div>
         <div
-          className="candle-price"
+          className={`candle-price${markers.length ? ' candle-price--marked' : ''}`}
           ref={plotRef}
           tabIndex={0}
           role="group"
@@ -282,7 +286,7 @@ export default function CandlestickChart({
               );
             })}
             {trends.map(({ kind, from, to, start, end }) => (
-              <line className={'candle-trend candle-trend--' + kind} key={kind}
+              <line className={'candle-trend candle-trend--' + kind} key={`${kind}-${from}-${to}`}
                 x1={candleCenter(from)} x2={candleCenter(to)} y1={y(start)} y2={y(end)} vectorEffect="non-scaling-stroke" />
             ))}
             {movingAverages.map(({ kind, values }) => {
@@ -298,6 +302,10 @@ export default function CandlestickChart({
               <line className="candle-crosshair" x1={candleCenter(activeIndex)} x2={candleCenter(activeIndex)} y1="0" y2="100" vectorEffect="non-scaling-stroke" />
             )}
           </svg>
+          {markers.map(({ label, index, price, position }) => (
+            <span key={`${label}-${index}`} className="candle-trend-marker" data-position={position} aria-hidden="true"
+              style={{ '--marker-x': `${candleCenter(index)}%`, '--marker-y': `${y(price)}%` }}>{label}</span>
+          ))}
         </div>
         <div className="candle-volume-axis" aria-hidden="true">
           <span>{t("Volume")}</span>
@@ -348,14 +356,16 @@ export default function CandlestickChart({
           })}
         </div>
       </div>
-      {(triggers.length > 0 || trends.length > 0 || movingAverages.length > 0 || hasAverage || hasReferenceMarker) && (
+      {(triggers.length > 0 || trendLegend.length > 0 || movingAverages.length > 0 || hasAverage || hasReferenceMarker) && (
         <ul className="candle-legend" aria-label={t("Legenda grafik")}>
           {triggers.map(({ type, label, level }) => (
             <li className={`candle-legend--${type}`} key={type}>
               {t(label)} <strong>{formatPrice(level)}</strong>{!isOnScale(level) && t(" · di luar skala")}
             </li>
           ))}
-          {trends.map(({ kind, label }) => <li className={'candle-legend--' + kind} key={kind}>{t(label)}</li>)}
+          {trendLegend.map(({ kind, label, from, to }) => (
+            <li className={'candle-legend--' + kind} key={`${kind}-${from}-${to}`}>{t(label)}</li>
+          ))}
           {movingAverages.map(({ kind, label }) => <li className={`candle-legend--ma-${kind}`} key={kind}>{label}</li>)}
           {hasReferenceMarker && <li className="candle-legend--reference">{t(referenceLabel)}</li>}
           {hasAverage && <li className="candle-legend--average">{t("Volume rata-rata 50 sesi")}</li>}

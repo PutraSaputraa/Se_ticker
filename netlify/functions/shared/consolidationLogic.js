@@ -1,4 +1,5 @@
 import { completedMarketWeekFriday, cryptoWeeks, marketWeekFriday, summarizeWeeklyCandle } from './sessionLogic.js';
+import { findSwingPoints } from './swingPoints.js';
 
 const settings = {
   daily: { lookbacks: [40, 60, 90, 120, 150, 180], pivotRadius: 2 },
@@ -73,24 +74,6 @@ function typicalTrueRange(bars) {
   return (ranges[middle] + ranges[Math.floor((ranges.length - 1) / 2)]) / 2;
 }
 
-function swingPoints(bars, radius) {
-  const highs = [];
-  const lows = [];
-  for (let index = radius; index < bars.length - radius; index += 1) {
-    const { high, low } = bars[index];
-    const left = bars.slice(index - radius, index);
-    const right = bars.slice(index + 1, index + 1 + radius);
-    // For a flat peak or trough, count its last bar as the pivot.
-    if (left.every(bar => high >= bar.high) && right.every(bar => high > bar.high)) {
-      highs.push({ index, price: high });
-    }
-    if (left.every(bar => low <= bar.low) && right.every(bar => low < bar.low)) {
-      lows.push({ index, price: low });
-    }
-  }
-  return { highs, lows };
-}
-
 function priceZones(pivots, tolerance) {
   const byPrice = [...pivots].sort((a, b) => a.price - b.price);
   const zones = [];
@@ -132,7 +115,7 @@ export function evaluateConsolidation(sessions, index, timeframe) {
   const historyStart = Math.max(0, index - longest + 1 - config.pivotRadius);
   const history = sessions.slice(historyStart, index).filter(validPriceBar);
   if (history.length + 1 < config.lookbacks[0]) return null;
-  const { highs, lows } = swingPoints(history, config.pivotRadius);
+  const { highs, lows } = findSwingPoints(history, config.pivotRadius);
   let best = null;
   let bestScore = -Infinity;
 

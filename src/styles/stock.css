@@ -410,6 +410,25 @@
 .candle-trigger--sell { stroke-dasharray: 2 4; }
 .candle-volume-average { stroke: var(--muted); stroke-dasharray: 2 3; }
 .candle-crosshair { stroke: var(--support); stroke-dasharray: 2 3; pointer-events: none; }
+.candle-price--marked { position: relative; }
+.candle-trend-marker {
+  position: absolute;
+  inset-inline-start: clamp(1rem, var(--marker-x), calc(100% - 1rem));
+  inset-block-start: min(calc(100% - 1.25rem), calc(var(--marker-y) + 0.22rem));
+  transform: translateX(-50%);
+  padding: 0.1rem 0.3rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  background: var(--chart-surface);
+  color: var(--candle-marker-color, var(--text));
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.15;
+  pointer-events: none;
+}
+.candle-trend-marker[data-position="above"] {
+  inset-block-start: max(0px, calc(var(--marker-y) - 1.35rem));
+}
 
 .candle-legend {
   display: flex;

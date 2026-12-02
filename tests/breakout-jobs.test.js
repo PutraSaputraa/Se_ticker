@@ -488,6 +488,76 @@ test('Golden Cross jobs scan both averages on the last completed daily or weekly
   assert.deepEqual(ranges, new Set(['5y', '10y']));
 });
 
+test('HH-HL jobs use completed daily and weekly candles with chart evidence for stocks and crypto', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-04-20T18:00:00Z') });
+  const closes = [100, 97, 92, 95, 103, 110, 106, 104, 100, 105, 112, 120, 117, 111, 107];
+  let workerBody;
+  const priceRequests = [];
+  mockJobStore(t, (url, init) => {
+    if (url.pathname.endsWith('/breakout-scan-background')) {
+      workerBody = init.body;
+      return new Response(null, { status: 202 });
+    }
+    priceRequests.push(url);
+    const symbol = decodeURIComponent(url.pathname.split('/').at(-1));
+    if (!['AAPL', 'MSFT', 'BTC-USD'].includes(symbol)) return new Response(null, { status: 404 });
+
+    const crypto = symbol === 'BTC-USD';
+    const weekly = url.searchParams.get('range') === '2y';
+    const daysPerCandle = weekly ? (crypto ? 7 : 5) : 1;
+    const dailyCloses = closes.flatMap(close => Array(daysPerCandle).fill(close));
+    const timestamps = dailyCloses.map((_, index) => {
+      if (weekly) return Date.UTC(2026, 0, 5 + Math.floor(index / daysPerCandle) * 7 + index % daysPerCandle, 16) / 1000;
+      if (crypto) return Date.UTC(2026, 3, 5 + index) / 1000;
+      return Date.UTC(2026, 2, 30 + Math.floor(index / 5) * 7 + index % 5, 16) / 1000;
+    });
+    timestamps.push(Date.UTC(2026, 3, 20, 16) / 1000);
+    dailyCloses.push(130); // This would invalidate the pattern if the open candle were included.
+    const highs = dailyCloses.map(close => close + 1);
+    if (symbol === 'MSFT') highs[highs.length - 2] = null;
+    return Response.json({ chart: { result: [{
+      meta: { symbol, currency: 'USD', exchangeTimezoneName: crypto ? 'UTC' : 'America/New_York' },
+      timestamp: timestamps,
+      indicators: { quote: [{
+        open: dailyCloses, high: highs, low: dailyCloses.map(close => close - 1), close: dailyCloses,
+        volume: dailyCloses.map(() => 1000),
+      }] },
+    }] } });
+  });
+
+  for (const [region, timeframe, symbol, date, volume] of [
+    ['us', 'daily', 'AAPL', '2026-04-17', 1000],
+    ['us', 'weekly', 'AAPL', '2026-04-17', 5000],
+    ['crypto', 'daily', 'BTC-USD', '2026-04-19', 1000],
+    ['crypto', 'weekly', 'BTC-USD', '2026-04-19', 7000],
+  ]) {
+    priceRequests.length = 0;
+    const mode = `hh-hl-${timeframe}`;
+    const started = await breakoutStart(new Request(`${functionsUrl}breakout-start?${new URLSearchParams({ mode, region })}`, { method: 'POST' }));
+    assert.equal(started.status, 202);
+    const { jobId } = await started.json();
+    await breakoutWorker(new Request(`${functionsUrl}breakout-scan-background`, { method: 'POST', body: workerBody }));
+    const { status, result } = await (await readJob(jobId)).json();
+    assert.equal(status, 'done');
+    assert.equal(result.mode, mode);
+    assert.equal(result.region, region);
+    assert.equal(result.timeframe, timeframe);
+    assert.equal(result.scanned, priceRequests.length);
+    assert.equal(result.checked, 1);
+    assert.equal(result.failed, result.scanned - 1);
+    assert.deepEqual(result.referenceSessions, [date]);
+    assert.ok(priceRequests.every(url => url.hostname === 'query1.finance.yahoo.com'
+      && url.searchParams.get('interval') === '1d' && url.searchParams.get('range') === (timeframe === 'weekly' ? '2y' : '1y')));
+    assert.equal(result.results.length, 1);
+    const [pick] = result.results;
+    assert.equal(pick.symbol, symbol);
+    assert.ok(Math.abs(pick.retracementLevel - 106.04) < 1e-10);
+    assert.equal(pick.date, date);
+    assert.equal(pick.candles.at(-1).volume, volume);
+    assert.equal(pick.swings.length, 4);
+  }
+});
+
 test('crypto Golden Cross jobs use weekend closes and wait for Monday 00:00 UTC to complete the week', async (t) => {
   const dayMs = 86_400_000;
   const monday = Date.parse('2026-11-23T00:00:00Z');
