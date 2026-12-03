@@ -2,14 +2,16 @@ import { completedMarketWeekFriday, dayMilliseconds, volumeLookback } from './se
 
 const patternWindows = [120, 90, 60, 45, 30, 20];
 const pivotRadius = 2;
+const hourSeconds = 3600;
+export const wedgeHistoryLength = patternWindows[0] + 1;
 
-function validDailyBar(bar) {
+function validBar(bar) {
   return [bar?.open, bar?.high, bar?.low, bar?.close].every(Number.isFinite)
     && bar.low > 0 && bar.open >= bar.low && bar.open <= bar.high && bar.close >= bar.low && bar.close <= bar.high;
 }
 
 function validVolume(volume) {
-  return Number.isSafeInteger(volume) && volume >= 0;
+  return Number.isFinite(volume) && volume >= 0;
 }
 
 // Yahoo equity scan universes trade in Monday–Friday market weeks. Resample the
@@ -20,7 +22,7 @@ export function latestCompletedWedgeWeek(sessions, completedIndex, marketDay) {
   const start = new Date(Date.parse(friday + 'T00:00:00Z') - 4 * dayMilliseconds).toISOString().slice(0, 10);
   const endIndex = sessions.findLastIndex(({ date }) => date >= start && date <= friday);
   // If the final reported bar is incomplete, an earlier bar cannot replace it.
-  if (endIndex < 0 || endIndex > completedIndex || !validDailyBar(sessions[endIndex])) return null;
+  if (endIndex < 0 || endIndex > completedIndex || !validBar(sessions[endIndex])) return null;
   const startIndex = sessions.findIndex(({ date }) => date >= start);
   const { date, close } = sessions[endIndex];
   return { startIndex, endIndex, date, close };
@@ -28,9 +30,37 @@ export function latestCompletedWedgeWeek(sessions, completedIndex, marketDay) {
 
 export function cryptoWedgeWeek(days, endIndex) {
   const startIndex = endIndex - 6;
-  if (startIndex < 0 || !days.slice(startIndex, endIndex + 1).every(validDailyBar)) return null;
+  if (startIndex < 0 || !days.slice(startIndex, endIndex + 1).every(validBar)) return null;
   const { date, close } = days[endIndex];
   return { startIndex, endIndex, date, close };
+}
+
+export function completedCryptoWedgeCandles(sessions, hours, sourceHours, scanTime) {
+  const duration = hours * hourSeconds;
+  const sourceDuration = sourceHours * hourSeconds;
+  const cutoff = Math.floor(scanTime / (duration * 1000)) * duration;
+  const start = cutoff - wedgeHistoryLength * duration;
+  const byTime = new Map(sessions.map(bar => [bar.time, bar]));
+  const candles = [];
+
+  for (let time = start; time < cutoff; time += duration) {
+    const date = new Date((time + duration) * 1000).toISOString();
+    const bars = Array.from({ length: hours / sourceHours }, (_, index) => byTime.get(time + index * sourceDuration));
+    // Keep missing periods in the sequence so trend lines never bridge an OHLC gap.
+    if (!bars.every(validBar)) {
+      candles.push({ date, close: null });
+      continue;
+    }
+    candles.push({
+      date,
+      open: bars[0].open,
+      high: Math.max(...bars.map(bar => bar.high)),
+      low: Math.min(...bars.map(bar => bar.low)),
+      close: bars.at(-1).close,
+      volume: bars.every(bar => validVolume(bar.volume)) ? bars.reduce((sum, bar) => sum + bar.volume, 0) : null,
+    });
+  }
+  return candles;
 }
 
 function pivots(bars, field, direction) {
@@ -86,13 +116,13 @@ function descendingLines(bars, field, direction, tolerance, epsilon, acceptsEnd)
   return lines.sort((a, b) => b.contacts - a.contacts || b.span - a.span);
 }
 
-function findPattern(bars, breakoutClose, weeklyClose) {
-  if (!bars.every(validDailyBar)) return null;
+function findPattern(bars, breakoutClose, confirmationClose) {
+  if (!bars.every(validBar)) return null;
   const scale = bars.at(-1).close;
   const epsilon = scale * Number.EPSILON * 32;
   const tolerance = medianTrueRange(bars) * 0.6 + epsilon;
   const resistanceLines = descendingLines(bars, 'high', 1, tolerance, epsilon,
-    price => Math.min(breakoutClose, weeklyClose) > price + epsilon);
+    price => Math.min(breakoutClose, confirmationClose) > price + epsilon);
   if (!resistanceLines.length) return null;
   const supportLines = descendingLines(bars, 'low', -1, tolerance, epsilon);
 
@@ -107,29 +137,28 @@ function findPattern(bars, breakoutClose, weeklyClose) {
   return null;
 }
 
-// Find a high-volume first daily close above a falling wedge during the last
-// finished week. The weekly close must hold the resistance level at breakout.
-export function findFallingWedge(sessions, week) {
-  return evaluateFallingWedge(sessions, week)?.wedge ?? null;
+export function findFallingWedge(sessions, confirmation) {
+  return evaluateFallingWedge(sessions, confirmation)?.wedge ?? null;
 }
 
-export function evaluateFallingWedge(sessions, week) {
-  if (!week) return null;
+// Look for a breakout in the completed confirmation period. Its final close must hold above breakout resistance.
+export function evaluateFallingWedge(sessions, confirmation) {
+  if (!confirmation) return null;
   const shortestWindow = patternWindows.at(-1);
   let checked = false;
-  for (let index = week.endIndex; index >= Math.max(week.startIndex, volumeLookback, shortestWindow); index -= 1) {
+  for (let index = confirmation.endIndex; index >= Math.max(confirmation.startIndex, volumeLookback, shortestWindow); index -= 1) {
     const breakout = sessions[index];
     const baseline = sessions.slice(index - volumeLookback, index);
-    if (!validDailyBar(breakout) || !validVolume(breakout.volume) || !baseline.every(bar => validVolume(bar.volume))) continue;
+    if (!validBar(breakout) || !validVolume(breakout.volume) || !baseline.every(bar => validVolume(bar.volume))) continue;
     const averageVolume = baseline.reduce((sum, bar) => sum + bar.volume, 0) / volumeLookback;
-    if (averageVolume <= 0 || !sessions.slice(index - shortestWindow, index).every(validDailyBar)) continue;
+    if (averageVolume <= 0 || !sessions.slice(index - shortestWindow, index).every(validBar)) continue;
     checked = true;
     if (breakout.volume <= averageVolume) continue;
 
     for (const duration of patternWindows) {
       if (index < duration) continue;
       const startIndex = index - duration;
-      const pattern = findPattern(sessions.slice(startIndex, index), breakout.close, week.close);
+      const pattern = findPattern(sessions.slice(startIndex, index), breakout.close, confirmation.close);
       if (!pattern) continue;
       const { resistance, support } = pattern;
       const startGap = resistance.start - support.start;
@@ -144,8 +173,8 @@ export function evaluateFallingWedge(sessions, week) {
         resistance,
         support,
         contractionPct: (1 - endGap / startGap) * 100,
-        confirmation: { date: week.date, close: week.close },
-        candles: sessions.slice(startIndex, week.endIndex + 1).filter(validDailyBar),
+        confirmation: { date: confirmation.date, close: confirmation.close },
+        candles: sessions.slice(startIndex, confirmation.endIndex + 1).filter(validBar),
       };
       return { wedge };
     }

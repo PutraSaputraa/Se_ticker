@@ -15,10 +15,16 @@ export const compactDateFormat = localizedDateFormat({
   month: 'short',
 });
 const volumeFormat = localizedNumberFormat({ maximumFractionDigits: 2 });
+const candleDateOptions = {
+  timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+};
+const candleDateFormat = localizedDateFormat({ ...candleDateOptions, year: 'numeric', timeZoneName: 'short' });
+const compactCandleDateFormat = localizedDateFormat(candleDateOptions);
 
 export function formatDate(date) {
   if (!date) return t('Tidak tersedia');
   try {
+    if (date.includes('T')) return candleDateFormat.format(new Date(date));
     return dateFormat.format(new Date(`${date}T00:00:00Z`));
   } catch {
     return date;
@@ -29,6 +35,7 @@ export function formatDate(date) {
 export function formatDateCompact(date) {
   if (!date) return '—';
   try {
+    if (date.includes('T')) return compactCandleDateFormat.format(new Date(date));
     return compactDateFormat.format(new Date(`${date}T00:00:00Z`));
   } catch {
     return date;

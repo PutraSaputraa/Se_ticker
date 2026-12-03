@@ -1,6 +1,6 @@
 // Inti logika breakout scan/riset, dipakai bersama oleh endpoint sinkron
 // (breakout-scan.js) dan worker background (breakout-scan-background.js).
-// Semua pekerjaan berat (fetch Yahoo + panggil Kenari) ada di sini.
+// Semua pekerjaan berat (ambil data pasar dan panggil Kenari) ada di sini.
 
 import {
   completedCryptoDays,
@@ -14,7 +14,8 @@ import {
 } from './sessionLogic.js';
 import { analyzeBaseBreakout } from './breakoutLogic.js';
 import { consolidationCloses, consolidationWeeks, cryptoConsolidationWeeks, evaluateConsolidation } from './consolidationLogic.js';
-import { cryptoWedgeWeek, evaluateFallingWedge, latestCompletedWedgeWeek } from './fallingWedgeLogic.js';
+import { completedCryptoWedgeCandles, cryptoWedgeWeek, evaluateFallingWedge, latestCompletedWedgeWeek, wedgeHistoryLength } from './fallingWedgeLogic.js';
+import { fallingWedgeCryptoPairs, fallingWedgeUsSymbols } from './fallingWedgeSymbols.js';
 import { evaluateHigherHighLow } from './higherHighLow.js';
 import { findMovingAverageCrosses } from './movingAverageCross.js';
 import { cryptoUniverse, getScannerUniverse, getUniverse, universeRegions } from './universe.js';
@@ -23,14 +24,21 @@ import { fetchGrowthInputs, fillSalesComparisons, growthValues } from './growth.
 import { screenerRow } from './screener.js';
 
 const fetchConcurrency = 4;
+// A 1,000-ticker scope needs enough workers to fit inside the background job deadline.
+const expandedFetchConcurrency = 12;
 const fetchTimeoutMs = 8_000;
 const aiTimeoutMs = 120_000;
 const webSearchTimeoutMs = 15_000;
 const maxScanResults = 10;
+const fallingWedgeCryptoSymbols = [...fallingWedgeCryptoPairs.keys()];
 const priceScans = new Map([
   ['consolidation-daily', { pattern: 'consolidation', timeframe: 'daily', range: '1y' }],
   ['consolidation-weekly', { pattern: 'consolidation', timeframe: 'weekly', range: '1y' }],
   ['consolidation-monthly', { pattern: 'consolidation', timeframe: 'monthly', range: '5y', interval: '1mo' }],
+  ['falling-wedge', { pattern: 'falling-wedge', timeframe: 'daily', range: '1y' }],
+  ['falling-wedge-4h', { pattern: 'falling-wedge', timeframe: '4h', hours: 4 }],
+  ['falling-wedge-2h', { pattern: 'falling-wedge', timeframe: '2h', hours: 2 }],
+  ['falling-wedge-1h', { pattern: 'falling-wedge', timeframe: '1h', hours: 1 }],
   ['golden-cross-daily', { pattern: 'golden-cross', timeframe: 'daily', range: '5y' }],
   ['golden-cross-weekly', { pattern: 'golden-cross', timeframe: 'weekly', range: '10y' }],
   ['hh-hl-daily', { pattern: 'hh-hl', timeframe: 'daily', range: '1y' }],
@@ -63,44 +71,50 @@ function regionsFor(region) {
   return [region === 'crypto' || universeRegions.includes(region) ? region : 'auto'];
 }
 
-function isPatternScan(mode) {
-  return mode === 'falling-wedge' || priceScans.has(mode);
-}
-
 function countsTickers(mode) {
-  return mode === 'scan' || isPatternScan(mode);
+  return mode === 'scan' || priceScans.has(mode);
 }
 
-function getScanUniverse(region, mode) {
-  if (region === 'crypto') return cryptoUniverse;
-  return countsTickers(mode) ? getScannerUniverse(region) : getUniverse(region);
+function scanScopes(region, mode) {
+  const expanded = priceScans.get(mode)?.pattern === 'falling-wedge' && (region === 'crypto' || region === 'us');
+  return regionsFor(region).map(market => {
+    const universe = market === 'crypto' ? cryptoUniverse
+      : countsTickers(mode) ? getScannerUniverse(market) : getUniverse(market);
+    const symbols = !expanded ? universe.symbols
+      : market === 'crypto' ? fallingWedgeCryptoSymbols : fallingWedgeUsSymbols;
+    return { ...universe, symbols, region: market, concurrency: expanded ? expandedFetchConcurrency : fetchConcurrency };
+  });
 }
 
-function scopeSize(regions, mode) {
-  return regions.reduce((total, region) => total + getScanUniverse(region, mode).symbols.length, 0);
+function scopeSize(scopes) {
+  return scopes.reduce((total, scope) => total + scope.symbols.length, 0);
 }
 
 export function scanScopeTotal(mode, region) {
-  return countsTickers(mode) ? scopeSize(regionsFor(region), mode) : null;
+  return countsTickers(mode) ? scopeSize(scanScopes(region, mode)) : null;
 }
 
 export function scanRegionError(mode, region) {
-  if (region !== 'crypto' || isPatternScan(mode)) return null;
+  if (region !== 'crypto' && priceScans.get(mode)?.hours) {
+    return 'Timeframe per jam hanya tersedia untuk pemindaian Falling Wedge kripto.';
+  }
+  if (region !== 'crypto' || priceScans.has(mode)) return null;
   return 'Pilih Konsolidasi, Falling Wedge Pattern, Golden Cross, atau HH-HL untuk memindai kripto.';
 }
 
 export function scanWaitMs(mode, region) {
-  const yahooWaitMs = mode === 'research' ? 0 : regionsFor(region).reduce((total, market) => {
-    const batches = Math.ceil(getScanUniverse(market, mode).symbols.length / fetchConcurrency);
+  const scopes = scanScopes(region, mode);
+  const quoteWaitMs = mode === 'research' ? 0 : scopes.reduce((total, scope) => {
+    const batches = Math.ceil(scope.symbols.length / scope.concurrency);
     return total + batches * fetchTimeoutMs;
   }, 0);
-  if (mode === 'growth') return yahooWaitMs + regionsFor(region).length * fetchTimeoutMs + 30_000;
-  if (isPatternScan(mode)) return yahooWaitMs + 30_000;
-  return mode === 'screener' ? 2 * yahooWaitMs + 30_000 : yahooWaitMs + aiTimeoutMs + 30_000;
+  if (mode === 'growth') return quoteWaitMs + scopes.length * fetchTimeoutMs + 30_000;
+  if (priceScans.has(mode)) return quoteWaitMs + 30_000;
+  return mode === 'screener' ? 2 * quoteWaitMs + 30_000 : quoteWaitMs + aiTimeoutMs + 30_000;
 }
 
 export function scanMode(value) {
-  return isPatternScan(value) || ['research', 'screener', 'growth'].includes(value) ? value : 'scan';
+  return priceScans.has(value) || ['research', 'screener', 'growth'].includes(value) ? value : 'scan';
 }
 
 const kenariHeaders = (apiKey) => ({
@@ -159,6 +173,30 @@ async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, s
   };
 }
 
+async function fetchCryptoWedgeSessions(symbol, hours, scanTime, signal) {
+  const pair = fallingWedgeCryptoPairs.get(symbol);
+  const sourceHours = hours === 2 ? 1 : hours;
+  // Keep the full lookback when requests cross the scan's candle boundary.
+  const limit = (wedgeHistoryLength + 1) * hours / sourceHours + 1;
+  const query = new URLSearchParams({
+    currency_pair: pair, interval: `${sourceHours}h`, limit: String(limit),
+  });
+  const timeout = AbortSignal.timeout(fetchTimeoutMs);
+  const response = await fetch(`https://api.gateio.ws/api/v4/spot/candlesticks?${query}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  if (!response.ok) return null;
+
+  const rows = await response.json().catch(() => null);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const completed = rows.filter(row => row?.[7] === 'true').map(([time, , close, high, low, open, volume]) => ({
+    time: Number(time), open: Number(open), high: Number(high), low: Number(low), close: Number(close),
+    volume: typeof volume === 'string' && volume.trim() ? Number(volume) : null,
+  }));
+  const sessions = completedCryptoWedgeCandles(completed, hours, sourceHours, scanTime);
+  return { symbol, currency: 'USDT', marketPair: pair.replace('_', '/'), sessions, index: sessions.length - 1 };
+}
+
 function toPick(evaluated, analysis) {
   const { symbol, name, currency, sessions, index } = evaluated;
   const session = sessions[index];
@@ -182,12 +220,13 @@ function toPick(evaluated, analysis) {
   };
 }
 
-async function scanRegion(region, mode, signal, recordTicker) {
-  const { name, symbols, currency } = getScanUniverse(region, mode);
-  const cryptoDay = region === 'crypto' ? new Date().toISOString().slice(0, 10) : null;
+async function scanRegion({ region, name, symbols, currency, concurrency }, mode, signal, recordTicker) {
+  const scanTime = Date.now();
+  const cryptoDay = region === 'crypto' ? new Date(scanTime).toISOString().slice(0, 10) : null;
   const priceScan = priceScans.get(mode);
   const consolidation = priceScan?.pattern === 'consolidation';
-  const fallingWedge = mode === 'falling-wedge';
+  const fallingWedge = priceScan?.pattern === 'falling-wedge';
+  const wedgeHours = priceScan?.hours;
   let cursor = 0;
   const referenceSessions = new Set();
   const picks = [];
@@ -200,33 +239,35 @@ async function scanRegion(region, mode, signal, recordTicker) {
       return true;
     }
 
-    const evaluated = await fetchPriceSessions(
-      symbol, priceScan?.range ?? (mode === 'screener' || fallingWedge ? '1y' : '9mo'),
-      { interval: priceScan?.interval, cryptoDay, signal, includeIncompleteBars: priceScan?.pattern === 'hh-hl' },
-    );
+    const evaluated = wedgeHours ? await fetchCryptoWedgeSessions(symbol, wedgeHours, scanTime, signal)
+      : await fetchPriceSessions(symbol, priceScan?.range ?? (mode === 'screener' ? '1y' : '9mo'), {
+        interval: priceScan?.interval, cryptoDay, signal, includeIncompleteBars: priceScan?.pattern === 'hh-hl',
+      });
     if (!evaluated) return false;
 
     let { sessions, index } = evaluated;
-    if (cryptoDay && priceScan?.timeframe !== 'monthly') {
+    if (cryptoDay && !wedgeHours && priceScan?.timeframe !== 'monthly') {
       sessions = completedCryptoDays(sessions, cryptoDay);
       index = sessions.length - 1;
     }
     if (fallingWedge) {
-      const week = cryptoDay
-        ? cryptoWedgeWeek(sessions, completedCryptoWeekIndex(sessions, cryptoDay))
-        : latestCompletedWedgeWeek(sessions, index, evaluated.marketDay);
-      const evaluation = evaluateFallingWedge(sessions, week);
+      const confirmation = wedgeHours
+        ? { startIndex: index, endIndex: index, date: sessions[index].date, close: sessions[index].close }
+        : cryptoDay ? cryptoWedgeWeek(sessions, completedCryptoWeekIndex(sessions, cryptoDay))
+          : latestCompletedWedgeWeek(sessions, index, evaluated.marketDay);
+      const evaluation = evaluateFallingWedge(sessions, confirmation);
       if (!evaluation) return false;
       if (evaluation.wedge) {
         picks.push({
           symbol: evaluated.symbol,
-          name: evaluated.name,
+          name: evaluated.name ?? null,
           currency: evaluated.currency ?? currency,
           universe: name,
+          ...(wedgeHours ? { marketPair: evaluated.marketPair } : {}),
           ...evaluation.wedge,
         });
       }
-      referenceSessions.add(week.date);
+      referenceSessions.add(confirmation.date);
       return true;
     }
 
@@ -294,14 +335,14 @@ async function scanRegion(region, mode, signal, recordTicker) {
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(fetchConcurrency, symbols.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(concurrency, symbols.length) }, worker));
   signal?.throwIfAborted();
   if (mode === 'growth') await fillSalesComparisons(picks);
   return { picks, universeName: name, referenceSessions };
 }
 
-async function scanMath(regions, mode, { signal, onProgress }) {
-  const total = scopeSize(regions, mode);
+async function scanMath(scopes, mode, { signal, onProgress }) {
+  const total = scopeSize(scopes);
   let processed = 0;
   let checked = 0;
   function recordTicker(success) {
@@ -311,17 +352,18 @@ async function scanMath(regions, mode, { signal, onProgress }) {
   }
 
   const results = [];
-  for (const region of regions) {
+  for (const scope of scopes) {
     // eslint-disable-next-line no-await-in-loop
-    results.push(await scanRegion(region, mode, signal, recordTicker));
+    results.push(await scanRegion(scope, mode, signal, recordTicker));
   }
   const rows = results.flatMap(result => result.picks);
-  const universeName = regions.length === 1 ? results[0].universeName : `${regions.length} bursa`;
+  const universeName = scopes.length === 1 ? results[0].universeName : `${scopes.length} bursa`;
   const counts = { scanned: total, checked, failed: processed - checked };
-  if (isPatternScan(mode)) {
-    const sort = priceScans.get(mode)?.pattern === 'consolidation'
+  const pattern = priceScans.get(mode)?.pattern;
+  if (pattern) {
+    const sort = pattern === 'consolidation'
       ? (a, b) => b.insideRatio - a.insideRatio || b.duration - a.duration || a.symbol.localeCompare(b.symbol)
-      : (a, b) => b.date.localeCompare(a.date) || (mode === 'falling-wedge' && b.volumeRatio - a.volumeRatio) || a.symbol.localeCompare(b.symbol);
+      : (a, b) => b.date.localeCompare(a.date) || (pattern === 'falling-wedge' && b.volumeRatio - a.volumeRatio) || a.symbol.localeCompare(b.symbol);
     const referenceSessions = [...new Set(results.flatMap(result => [...result.referenceSessions]))].sort();
     return { picks: rows.sort(sort), ...counts, universeName, referenceSessions };
   }
@@ -496,9 +538,8 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
   if (invalidRegion) throw new Error(invalidRegion);
   const language = requestedLanguage === 'en' ? 'en' : 'id';
   const apiKey = process.env.KENARI_API_KEY?.trim() ?? '';
-  const regions = regionsFor(regionParam);
-
   if (mode === 'research') {
+    const regions = regionsFor(regionParam);
     const universeName = regions.length === 1 ? getUniverse(regions[0]).name : `${regions.length} bursa`;
     const research = await runResearch(apiKey, regions, language, signal);
     signal?.throwIfAborted();
@@ -517,15 +558,17 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
     };
   }
 
-  const { picks, scanned, universeName, checked, failed, referenceSessions } = await scanMath(regions, mode, { signal, onProgress });
+  const scopes = scanScopes(regionParam, mode);
+  const { picks, scanned, universeName, checked, failed, referenceSessions } = await scanMath(scopes, mode, { signal, onProgress });
   signal?.throwIfAborted();
-  if (mode === 'falling-wedge') {
+  const priceScan = priceScans.get(mode);
+  if (priceScan?.pattern === 'falling-wedge') {
     return {
-      mode, language, region: regionParam, universe: universeName, timeframe: 'daily', confirmationTimeframe: 'weekly',
+      mode, language, region: regionParam, universe: universeName, timeframe: priceScan.timeframe,
+      confirmationTimeframe: priceScan.hours ? priceScan.timeframe : 'weekly',
       scanned, checked, failed, referenceSessions, volumeLookback, results: picks,
     };
   }
-  const priceScan = priceScans.get(mode);
   if (priceScan) {
     if (!checked && priceScan.pattern === 'consolidation') throw new Error('Data harga konsolidasi belum tersedia.');
     if (!checked && priceScan.pattern === 'hh-hl') throw new Error('Data harga HH-HL belum tersedia.');

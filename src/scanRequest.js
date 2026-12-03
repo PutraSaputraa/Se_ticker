@@ -28,7 +28,7 @@ export async function requestScanResult(mode, region, language, controller, onSt
   if (mode.startsWith('consolidation-')) failure = 'Pemindaian konsolidasi gagal. Coba lagi nanti.';
   if (mode.startsWith('golden-cross-')) failure = 'Pemindaian Golden Cross gagal. Coba lagi nanti.';
   if (mode.startsWith('hh-hl-')) failure = 'Pemindaian HH-HL gagal. Coba lagi nanti.';
-  if (mode === 'falling-wedge') failure = 'Pemindaian Falling Wedge gagal. Coba lagi nanti.';
+  if (mode === 'falling-wedge' || mode.startsWith('falling-wedge-')) failure = 'Pemindaian Falling Wedge gagal. Coba lagi nanti.';
   let deadline;
   try {
     const query = new URLSearchParams({ mode, region, lang: language });

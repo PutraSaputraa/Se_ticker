@@ -7,7 +7,7 @@ import breakoutScan from '../netlify/functions/breakout-scan.js';
 import breakoutStatus from '../netlify/functions/breakout-status.js';
 import breakoutStop from '../netlify/functions/breakout-stop.js';
 import breakoutWorker from '../netlify/functions/breakout-scan-background.js';
-import { runScan } from '../netlify/functions/shared/scanCore.js';
+import { runScan, scanScopeTotal } from '../netlify/functions/shared/scanCore.js';
 import { cryptoUniverse } from '../netlify/functions/shared/universe.js';
 
 const functionsUrl = 'https://test.example/.netlify/functions/';
@@ -350,6 +350,48 @@ test('job falling wedge preserves the third method and reports missing market da
     scanned: quoteRequests, checked: 0, failed: quoteRequests, referenceSessions: [], results: [],
   });
   assert.ok(quoteRequests > 0);
+});
+
+test('job falling wedge scans 1,000 distinct crypto pairs and limits hourly timeframes to crypto', async (t) => {
+  let workerBody;
+  const pairs = [];
+  mockJobStore(t, (url, init) => {
+    if (url.pathname.endsWith('/breakout-scan-background')) {
+      workerBody = init.body;
+      return new Response(null, { status: 202 });
+    }
+    assert.equal(url.hostname, 'api.gateio.ws');
+    assert.equal(url.searchParams.get('interval'), '1h');
+    pairs.push(url.searchParams.get('currency_pair'));
+    return new Response(null, { status: 404 });
+  });
+
+  const start = region => breakoutStart(new Request(
+    `${functionsUrl}breakout-start?mode=falling-wedge-2h&region=${region}`, { method: 'POST' },
+  ));
+  assert.equal((await start('us')).status, 400);
+  assert.equal(workerBody, undefined);
+
+  const started = await start('crypto');
+  assert.equal(started.status, 202);
+  const { jobId, progress } = await started.json();
+  assert.equal(progress.total, 1000);
+  await breakoutWorker(new Request(`${functionsUrl}breakout-scan-background`, { method: 'POST', body: workerBody }));
+  const { status, result } = await (await readJob(jobId)).json();
+  assert.equal(status, 'done');
+  assert.equal(result.mode, 'falling-wedge-2h');
+  assert.equal(result.timeframe, '2h');
+  assert.equal(result.confirmationTimeframe, '2h');
+  assert.equal(result.region, 'crypto');
+  assert.equal(result.scanned, progress.total);
+  assert.equal(result.failed, pairs.length);
+  assert.equal(pairs.length, 1000);
+  assert.equal(new Set(pairs).size, 1000);
+  assert.ok(pairs.every(pair => pair.endsWith('_USDT')));
+
+  assert.equal(scanScopeTotal('falling-wedge', 'auto'), 1000);
+  assert.equal(scanScopeTotal('consolidation-daily', 'us'), 200);
+  assert.equal(scanScopeTotal('consolidation-daily', 'crypto'), cryptoUniverse.symbols.length);
 });
 
 test('job konsolidasi mingguan menggabungkan sesi dan baru menilai breakout setelah pekan tutup', async (t) => {

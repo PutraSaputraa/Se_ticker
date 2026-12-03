@@ -48,6 +48,7 @@ const marketsWithCrypto = [
 ];
 
 const cryptoModes = new Set(['consolidation', 'falling-wedge', 'golden-cross', 'hh-hl']);
+const cryptoWedgeTimeframes = { daily: dailyWeeklyTimeframes.daily, '4h': '4Hour', '2h': '2Hour', '1h': '1Hour' };
 const cryptoCloseLabels = {
   daily: 'Candle harian kripto tutup pukul 00.00 UTC.',
   weekly: 'Candle mingguan kripto tutup Senin pukul 00.00 UTC.',
@@ -291,9 +292,10 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
   const isHigherHighLow = mode === 'hh-hl';
   const supportsCrypto = cryptoModes.has(mode);
   const region = supportsCrypto && scanCrypto ? 'crypto' : stockRegion;
-  const timeframes = isConsolidation ? consolidationTimeframes : dailyWeeklyTimeframes;
-  const usesTimeframe = isConsolidation || isCross || isHigherHighLow;
-  const timeframe = timeframeByMode[mode] ?? 'daily';
+  const timeframes = isConsolidation ? consolidationTimeframes : isWedge ? cryptoWedgeTimeframes : dailyWeeklyTimeframes;
+  const usesTimeframe = isConsolidation || isCross || isHigherHighLow || (isWedge && region === 'crypto');
+  const timeframe = usesTimeframe ? timeframeByMode[mode] ?? 'daily' : 'daily';
+  const intradayWedge = isWedge && timeframe !== 'daily';
   const watched = useMemo(() => new Map(watchlist.map((entry) => [entry.symbol, entry])), [watchlist]);
   const syncingWatch = watchRequest?.status === 'saved'
     && hasWatchlistCategory(watched.get(watchRequest.symbol), watchRequest.category) !== watchRequest.watching;
@@ -354,7 +356,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
     activeScan.current = scan;
     setRequest({ status: 'starting' });
     try {
-      const scanMode = usesTimeframe ? `${mode}-${timeframe}` : mode;
+      const scanMode = usesTimeframe && (!isWedge || intradayWedge) ? `${mode}-${timeframe}` : mode;
       const job = await requestScanResult(scanMode, region, language, controller, (update) => {
         if (update.jobId) {
           scan.jobId = update.jobId;
@@ -381,8 +383,8 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
         || (data.region != null && data.region !== region))) {
         throw new Error('Hasil pemindaian konsolidasi belum lengkap. Coba lagi.');
       }
-      if (isWedge && (data.mode !== scanMode || data.timeframe !== 'daily'
-        || data.confirmationTimeframe !== 'weekly' || !Array.isArray(data.results)
+      if (isWedge && (data.mode !== scanMode || data.timeframe !== timeframe
+        || data.confirmationTimeframe !== (intradayWedge ? timeframe : 'weekly') || !Array.isArray(data.results)
         || (data.region != null && data.region !== region))) {
         throw new Error('Hasil pemindaian Falling Wedge belum lengkap. Coba lagi.');
       }
@@ -458,7 +460,9 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
       <section className="research-panel recommend-panel research-config motion-enter" aria-labelledby="breakout-scanner-title">
         <header className="page-heading recommend-heading section-accent">
           <h1 id="breakout-scanner-title">{t("Pemindai")}</h1>
-          <p>{t(modeDescriptions[mode])}</p>
+          <p>{t(intradayWedge
+            ? 'Cari pola Falling Wedge dengan breakout pada candle terakhir yang sudah tutup.'
+            : modeDescriptions[mode])}</p>
         </header>
         <form
           className={`research-controls${usesTimeframe ? ' research-controls--timeframe' : ''}`}
@@ -505,10 +509,11 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
             {t(action)}
           </button>
           {isWedge && <p className="research-form-help">
-            {t('Analisis 1D · Konfirmasi 1W')}{' · '}
-            {t('Volume breakout di atas rata-rata {0} sesi sebelumnya.', countFormat.format(wedgeVolumeLookback))}
+            {intradayWedge ? t('Analisis {0} · Data Gate (UTC)', timeframe.toUpperCase()) : t('Analisis 1D · Konfirmasi 1W')}{' · '}
+            {t(intradayWedge ? 'Volume breakout di atas rata-rata {0} candle sebelumnya.'
+              : 'Volume breakout di atas rata-rata {0} sesi sebelumnya.', countFormat.format(wedgeVolumeLookback))}
           </p>}
-          {region === 'crypto' && <p className="research-form-help">
+          {region === 'crypto' && !intradayWedge && <p className="research-form-help">
             {t(cryptoCloseLabels[isWedge ? 'weekly' : timeframe])}
           </p>}
         </form>
@@ -564,7 +569,7 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
         <ConsolidationResults key={region + ':' + timeframe} result={result} stale={!finished} watched={watched} watch={watch} />
       )}
       {result && isWedge && (
-        <FallingWedgeResults key={region} result={result} stale={!finished} watched={watched} watch={watch} />
+        <FallingWedgeResults key={region + ':' + timeframe} result={result} stale={!finished} watched={watched} watch={watch} />
       )}
       {result && isCross && (
         <GoldenCrossResults result={result} method={crossMethod} onMethodChange={setCrossMethod}

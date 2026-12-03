@@ -71,8 +71,13 @@ export function consolidationCoverage(scanned, checked) {
 }
 
 export function consolidationSessionDate(value, timeframe) {
+  if (typeof value !== 'string') return null;
+  if (['1h', '2h', '4h'].includes(timeframe)) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString() === value ? date : null;
+  }
   const monthly = timeframe === 'monthly';
-  if (typeof value !== 'string' || !(monthly ? /^\d{4}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/).test(value)) return null;
+  if (!(monthly ? /^\d{4}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/).test(value)) return null;
   const date = new Date((monthly ? value + '-01' : value) + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, value.length) === value ? date : null;
 }

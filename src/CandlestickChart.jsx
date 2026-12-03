@@ -1,13 +1,6 @@
-import { localizedDateFormat } from './i18n.js';
 import useTranslation from './useTranslation.js';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { formatCompactNumber, formatDateCompact } from './format.js';
-
-const axisDateFormat = localizedDateFormat({
-  timeZone: 'UTC',
-  day: 'numeric',
-  month: 'short',
-});
 
 const defaultRanges = [
   { value: '1d', label: 'Harian' },
@@ -69,6 +62,7 @@ function CandleReadout({
 function ChartHeader({ id, count, timeframe, selectedRange, ranges, onTimeframeChange, latestDate, loading, error, onRetry }) {
   const { t } = useTranslation();
   const isWeekly = ['1wk', '1y', '2y'].includes(timeframe);
+  const candleLabel = timeframe.endsWith('h') ? timeframe.toUpperCase() : t(isWeekly ? 'mingguan' : 'harian');
   const loadedRange = t(ranges.find(({ value }) => value === timeframe)?.label);
   const requestedRange = t(ranges.find(({ value }) => value === selectedRange)?.label);
   return (
@@ -78,7 +72,7 @@ function ChartHeader({ id, count, timeframe, selectedRange, ranges, onTimeframeC
           <h2 id={id}>{t("Grafik harga")}</h2>
           {latestDate && (
             <p className="stock-muted">
-              {loadedRange && `${loadedRange} · `}{count} {t("candle")} {isWeekly ? t("mingguan") : t("harian")} {t("hingga")}{' '}
+              {loadedRange && `${loadedRange} · `}{count} {t("candle")} {candleLabel} {t("hingga")}{' '}
               <time dateTime={latestDate}>{formatDateCompact(latestDate)}</time>
             </p>
           )}
@@ -189,6 +183,7 @@ export default function CandlestickChart({
   const markers = trendMarkers.filter(({ index, price }) =>
     Number.isInteger(index) && index >= 0 && index < sessions.length && isOnScale(price));
   const hasAverage = Number.isFinite(averageVolume);
+  const intraday = timeframe.endsWith('h');
   const maxVolume = Math.max(...sessions.map(({ volume }) => volume ?? 0), hasAverage ? averageVolume : 0) || 1;
   const volumeY = (volume) => 100 * (1 - volume / (maxVolume * 1.06));
   const inspectedIndex = activeIndex ?? sessions.length - 1;
@@ -316,7 +311,9 @@ export default function CandlestickChart({
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
           role="img"
-          aria-label={hasAverage ? t("Volume per candle. Rata-rata 50 sesi {0}.", formatVolume(averageVolume)) : t("Volume per candle.")}
+          aria-label={hasAverage
+            ? t(intraday ? 'Volume per candle. Rata-rata 50 candle {0}.' : 'Volume per candle. Rata-rata 50 sesi {0}.', formatVolume(averageVolume))
+            : t('Volume per candle.')}
         >
           <path className="candle-guide" d="M0 0H100 M0 100H100" vectorEffect="non-scaling-stroke" />
           {sessions.map(({ date, open, close, volume }, index) => {
@@ -350,7 +347,7 @@ export default function CandlestickChart({
             const { date } = sessions[index];
             return (
               <time key={date} dateTime={date}>
-                {axisDateFormat.format(new Date(`${date}T00:00:00Z`))}
+                {formatDateCompact(date)}
               </time>
             );
           })}
@@ -368,7 +365,7 @@ export default function CandlestickChart({
           ))}
           {movingAverages.map(({ kind, label }) => <li className={`candle-legend--ma-${kind}`} key={kind}>{label}</li>)}
           {hasReferenceMarker && <li className="candle-legend--reference">{t(referenceLabel)}</li>}
-          {hasAverage && <li className="candle-legend--average">{t("Volume rata-rata 50 sesi")}</li>}
+          {hasAverage && <li className="candle-legend--average">{intraday ? t('Volume rata-rata {0} candle', 50) : t('Volume rata-rata 50 sesi')}</li>}
         </ul>
       )}
       <CandleReadout

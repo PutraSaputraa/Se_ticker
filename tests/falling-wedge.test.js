@@ -125,7 +125,9 @@ test('scan retrieves daily quotes and reports only the completed reference week 
 
   const liveFriday = await runScan('falling-wedge', 'us');
   assert.equal(liveFriday.checked, 1);
+  assert.equal(liveFriday.scanned, 1000);
   assert.equal(liveFriday.scanned, requests.length);
+  assert.equal(new Set(requests.map(url => url.pathname)).size, 1000);
   assert.deepEqual(liveFriday.referenceSessions, ['2026-11-13']);
   assert.deepEqual(liveFriday.results, []);
 
@@ -166,6 +168,7 @@ test('crypto Falling Wedge confirms a Saturday breakout at the Sunday UTC close'
   const confirmed = await runScan('falling-wedge', 'crypto');
   assert.equal(confirmed.region, 'crypto');
   assert.equal(confirmed.universe, 'Kripto');
+  assert.equal(confirmed.scanned, 1000);
   assert.equal(confirmed.checked, 1);
   assert.deepEqual(confirmed.referenceSessions, ['2026-11-22']);
   const [pick] = confirmed.results;
@@ -181,3 +184,68 @@ test('crypto Falling Wedge confirms a Saturday breakout at the Sunday UTC close'
   assert.deepEqual(incomplete.referenceSessions, []);
   assert.deepEqual(incomplete.results, []);
 });
+
+for (const hours of [4, 2, 1]) {
+  test(`crypto Falling Wedge uses complete ${hours}h candles with fractional volume`, async t => {
+    const mode = `falling-wedge-${hours}h`;
+    const cutoff = Date.parse('2026-11-23T08:00:00Z');
+    const hourSeconds = 3600;
+    const sourceHours = hours === 2 ? 1 : hours;
+    const pieces = hours / sourceHours;
+    const sourceSeconds = sourceHours * hourSeconds;
+    t.mock.timers.enable({ apis: ['Date'], now: cutoff - 1 });
+    const { sessions, breakoutIndex } = fixture({ includeWeekends: true });
+    const firstHour = cutoff / 1000 - (breakoutIndex + 1) * hours * hourSeconds;
+    const history = sessions.slice(0, breakoutIndex + 1).flatMap((bar, index) =>
+      Array.from({ length: pieces }, (_, offset) => {
+        const time = firstHour + index * hours * hourSeconds + offset * sourceSeconds;
+        const open = offset === 0 ? bar.open : bar.close;
+        const close = offset === pieces - 1 ? bar.close : bar.open;
+        const high = offset === 0 ? bar.high : Math.max(open, close);
+        const low = offset === pieces - 1 ? bar.low : Math.min(open, close);
+        return [`${time}`, '50000', `${close}`, `${high}`, `${low}`, `${open}`, `${bar.volume / pieces + 0.125}`];
+      }));
+    history.push([`${cutoff / 1000}`, '50000', '999', '1000', '100', '105', '99999']);
+    let missingHour;
+    t.mock.method(globalThis, 'fetch', async input => {
+      const url = new URL(input);
+      assert.equal(url.hostname, 'api.gateio.ws');
+      assert.equal(url.searchParams.get('interval'), `${sourceHours}h`);
+      if (url.searchParams.get('currency_pair') !== 'BTC_USDT') return new Response(null, { status: 404 });
+      const now = Date.now() / 1000;
+      const rows = history.filter(([time]) => Number(time) <= now && Number(time) !== missingHour)
+        .map(row => [...row, String(Number(row[0]) + sourceSeconds <= now)]);
+      return Response.json(rows);
+    });
+
+    const open = await runScan(mode, 'crypto');
+    assert.equal(open.checked, 1);
+    assert.deepEqual(open.referenceSessions, [new Date(cutoff - hours * hourSeconds * 1000).toISOString()]);
+    assert.deepEqual(open.results, []);
+
+    t.mock.timers.setTime(cutoff);
+    const closed = await runScan(mode, 'crypto');
+    const date = new Date(cutoff).toISOString();
+    assert.equal(closed.timeframe, `${hours}h`);
+    assert.equal(closed.confirmationTimeframe, `${hours}h`);
+    assert.equal(closed.scanned, 1000);
+    assert.equal(closed.checked, 1);
+    assert.deepEqual(closed.referenceSessions, [date]);
+    assert.equal(closed.results.length, 1);
+    const [pick] = closed.results;
+    const breakout = sessions[breakoutIndex];
+    assert.equal(pick.symbol, 'BTC-USD');
+    assert.equal(pick.marketPair, 'BTC/USDT');
+    assert.equal(pick.currency, 'USDT');
+    assert.equal(pick.date, date);
+    assert.deepEqual(pick.confirmation, { date, close: breakout.close });
+    assert.deepEqual(pick.candles.at(-1), { ...breakout, date, volume: breakout.volume + 0.125 * pieces });
+    assert.equal(pick.averageVolume, 1000 + 0.125 * pieces);
+
+    missingHour = cutoff / 1000 - sourceSeconds;
+    const incomplete = await runScan(mode, 'crypto');
+    assert.equal(incomplete.checked, 0);
+    assert.deepEqual(incomplete.referenceSessions, []);
+    assert.deepEqual(incomplete.results, []);
+  });
+}
