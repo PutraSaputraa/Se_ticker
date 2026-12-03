@@ -59,29 +59,33 @@ export async function fillSalesComparisons(rows) {
   if (!session) return;
   const field = 'totalrevenues1yrgrowth.lasttwelvemonths';
   const threshold = salesTTMThreshold;
-  const tickers = { operator: 'or', operands: missing.map(row => ({ operator: 'eq', operands: ['ticker', row.symbol] })) };
-  async function group(test) {
+  const batchSize = 100;
+  async function group(batch, test) {
+    const tickers = { operator: 'or', operands: batch.map(row => ({ operator: 'eq', operands: ['ticker', row.symbol] })) };
     const query = { operator: 'and', operands: [tickers, test] };
     const url = new URL('https://query1.finance.yahoo.com/v1/finance/screener');
     url.searchParams.set('crumb', session.crumb);
     const response = await fetch(url, {
       method: 'POST', signal, headers: { ...yahooHeaders, Cookie: session.cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ size: missing.length, offset: 0, sortField: 'ticker', sortType: 'ASC', quoteType: 'EQUITY', query }),
+      body: JSON.stringify({ size: batch.length, offset: 0, sortField: 'ticker', sortType: 'ASC', quoteType: 'EQUITY', query }),
     });
     if (!response.ok) return new Set();
     const json = await response.json();
     return new Set(json.finance?.result?.[0]?.quotes?.map(quote => quote.symbol));
   }
   const comparison = operator => ({ operator, operands: [field, threshold] });
-  const [above, belowOrEqual] = await Promise.all([
-    group(comparison('gt')).catch(() => new Set()),
-    group({ operator: 'or', operands: [comparison('lt'), comparison('eq')] }).catch(() => new Set()),
-  ]);
-  for (const row of missing) {
-    if (above.has(row.symbol) !== belowOrEqual.has(row.symbol)) {
-      row.salesTTMComparison = { threshold, passed: above.has(row.symbol) };
+  await Promise.all(Array.from({ length: Math.ceil(missing.length / batchSize) }, async (_, index) => {
+    const batch = missing.slice(index * batchSize, (index + 1) * batchSize);
+    const [above, belowOrEqual] = await Promise.all([
+      group(batch, comparison('gt')).catch(() => new Set()),
+      group(batch, { operator: 'or', operands: [comparison('lt'), comparison('eq')] }).catch(() => new Set()),
+    ]);
+    for (const row of batch) {
+      if (above.has(row.symbol) !== belowOrEqual.has(row.symbol)) {
+        row.salesTTMComparison = { threshold, passed: above.has(row.symbol) };
+      }
     }
-  }
+  }));
 }
 
 async function basicFinancials(symbol) {

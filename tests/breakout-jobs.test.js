@@ -7,7 +7,8 @@ import breakoutScan from '../netlify/functions/breakout-scan.js';
 import breakoutStatus from '../netlify/functions/breakout-status.js';
 import breakoutStop from '../netlify/functions/breakout-stop.js';
 import breakoutWorker from '../netlify/functions/breakout-scan-background.js';
-import { runScan, scanScopeTotal } from '../netlify/functions/shared/scanCore.js';
+import { runScan, scanScopeTotal, scanWaitMs } from '../netlify/functions/shared/scanCore.js';
+import { scanJobDurationMs } from '../netlify/functions/shared/scanJobs.js';
 import { cryptoUniverse } from '../netlify/functions/shared/universe.js';
 
 const functionsUrl = 'https://test.example/.netlify/functions/';
@@ -53,7 +54,7 @@ function stopJob(jobId) {
   return breakoutStop(new Request(`${functionsUrl}breakout-stop?jobId=${jobId}`, { method: 'POST' }));
 }
 
-function flatHistory(symbol, count = 45) {
+function flatHistory(symbol, count = 100) {
   return Response.json({ chart: { result: [{
     meta: { symbol, exchangeTimezoneName: 'UTC' },
     timestamp: Array.from({ length: count }, (_, index) => Date.UTC(2026, 0, index + 1, 12) / 1000),
@@ -64,38 +65,56 @@ function flatHistory(symbol, count = 45) {
   }] } });
 }
 
-test('all-exchanges jobs process 1,000 unique stocks and count checked stocks without signals', async (t) => {
-  let workerBody;
-  const symbols = [];
-  mockJobStore(t, (url, init) => {
-    if (url.pathname.endsWith('/breakout-scan-background')) {
-      workerBody = init.body;
-      return new Response(null, { status: 202 });
-    }
-    const symbol = decodeURIComponent(url.pathname.split('/').at(-1));
-    symbols.push(symbol);
-    if (symbol === 'BBCA.JK' || symbol === 'AAPL') return flatHistory(symbol);
-    if (symbol === 'BBRI.JK') return flatHistory(symbol, 2);
-    return new Response(null, { status: 404 });
-  });
-
-  const start = await breakoutStart(new Request(`${functionsUrl}breakout-start?mode=scan&region=auto`, { method: 'POST' }));
-  const { jobId, progress, waitMs } = await start.json();
-  assert.ok(waitMs < 15 * 60_000);
-  assert.deepEqual(progress, { total: 1000, processed: 0, checked: 0, failed: 0 });
-  assert.deepEqual(await (await readJob(jobId)).json(), { status: 'pending', progress });
-
-  await breakoutWorker(new Request(`${functionsUrl}breakout-scan-background`, { method: 'POST', body: workerBody }));
-  const finished = await (await readJob(jobId)).json();
-  assert.equal(finished.status, 'done');
-  assert.deepEqual(finished.progress, { total: 1000, processed: 1000, checked: 2, failed: 998 });
-  assert.deepEqual([finished.result.scanned, finished.result.checked, finished.result.failed], [1000, 2, 998]);
-  assert.deepEqual(finished.result.results, []);
-  assert.equal(symbols.length, 1000);
-  assert.equal(new Set(symbols).size, 1000);
-  assert.ok(cryptoUniverse.symbols.every(symbol => !symbols.includes(symbol)));
-  assert.equal((await (await stopJob(jobId)).json()).status, 'done');
+test('all US ticker scan modes share the 1,000-stock scope within the job deadline', () => {
+  const modes = [
+    'scan', 'falling-wedge',
+    'consolidation-daily', 'consolidation-weekly', 'consolidation-monthly',
+    'golden-cross-daily', 'golden-cross-weekly', 'hh-hl-daily', 'hh-hl-weekly',
+    'screener', 'growth',
+  ];
+  for (const mode of modes) {
+    assert.equal(scanScopeTotal(mode, 'us'), 1000, mode);
+    assert.ok(scanWaitMs(mode, 'us') < scanJobDurationMs, mode);
+  }
 });
+
+for (const [region, available, shortHistory] of [
+  ['auto', ['BBCA.JK', 'AAPL'], 'BBRI.JK'],
+  ['us', ['AAPL', 'LBTYK'], 'MSFT'],
+]) {
+  test(`${region === 'auto' ? 'all-exchanges' : 'US-only'} jobs process 1,000 unique stocks and count checked stocks without signals`, async (t) => {
+    let workerBody;
+    const symbols = [];
+    mockJobStore(t, (url, init) => {
+      if (url.pathname.endsWith('/breakout-scan-background')) {
+        workerBody = init.body;
+        return new Response(null, { status: 202 });
+      }
+      const symbol = decodeURIComponent(url.pathname.split('/').at(-1));
+      symbols.push(symbol);
+      if (available.includes(symbol)) return flatHistory(symbol, region === 'us' ? 100 : 45);
+      if (symbol === shortHistory) return flatHistory(symbol, 2);
+      return new Response(null, { status: 404 });
+    });
+
+    const start = await breakoutStart(new Request(`${functionsUrl}breakout-start?mode=scan&region=${region}`, { method: 'POST' }));
+    const { jobId, progress, waitMs } = await start.json();
+    assert.ok(waitMs < 15 * 60_000);
+    assert.deepEqual(progress, { total: 1000, processed: 0, checked: 0, failed: 0 });
+    assert.deepEqual(await (await readJob(jobId)).json(), { status: 'pending', progress });
+
+    await breakoutWorker(new Request(`${functionsUrl}breakout-scan-background`, { method: 'POST', body: workerBody }));
+    const finished = await (await readJob(jobId)).json();
+    assert.equal(finished.status, 'done');
+    assert.deepEqual(finished.progress, { total: 1000, processed: 1000, checked: 2, failed: 998 });
+    assert.deepEqual([finished.result.scanned, finished.result.checked, finished.result.failed], [1000, 2, 998]);
+    assert.deepEqual(finished.result.results, []);
+    assert.equal(symbols.length, 1000);
+    assert.equal(new Set(symbols).size, 1000);
+    assert.ok(cryptoUniverse.symbols.every(symbol => !symbols.includes(symbol)));
+    assert.equal((await (await stopJob(jobId)).json()).status, 'done');
+  });
+}
 
 test('a stopped queued job never starts downloading prices', async (t) => {
   let workerBody;
@@ -120,6 +139,7 @@ test('a stopped queued job never starts downloading prices', async (t) => {
 test('stopping a running scan aborts active requests and preserves actual progress', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const inFlight = Promise.withResolvers();
+  const activeRequests = 12;
   let workerBody;
   let priceRequests = 0;
   let abortedRequests = 0;
@@ -131,7 +151,7 @@ test('stopping a running scan aborts active requests and preserves actual progre
     priceRequests += 1;
     if (priceRequests === 1) return flatHistory('AAPL');
     if (priceRequests === 2) return new Response(null, { status: 404 });
-    if (priceRequests === 6) inFlight.resolve();
+    if (priceRequests === activeRequests + 2) inFlight.resolve();
     return new Promise((_, reject) => {
       init.signal.addEventListener('abort', () => {
         abortedRequests += 1;
@@ -153,8 +173,8 @@ test('stopping a running scan aborts active requests and preserves actual progre
   t.mock.timers.tick(2000);
   await worker;
   assert.deepEqual(await (await readJob(jobId)).json(), { status: 'cancelled', progress });
-  assert.equal(abortedRequests, 4);
-  assert.equal(priceRequests, 6);
+  assert.equal(abortedRequests, activeRequests);
+  assert.equal(priceRequests, activeRequests + 2);
 });
 
 test('riset menunggu konfirmasi worker dan menampilkan hasil terbaru untuk semua bursa', async (t) => {
@@ -390,7 +410,6 @@ test('job falling wedge scans 1,000 distinct crypto pairs and limits hourly time
   assert.ok(pairs.every(pair => pair.endsWith('_USDT')));
 
   assert.equal(scanScopeTotal('falling-wedge', 'auto'), 1000);
-  assert.equal(scanScopeTotal('consolidation-daily', 'us'), 200);
   assert.equal(scanScopeTotal('consolidation-daily', 'crypto'), cryptoUniverse.symbols.length);
 });
 
@@ -547,11 +566,16 @@ test('HH-HL jobs use completed daily and weekly candles with chart evidence for 
     const crypto = symbol === 'BTC-USD';
     const weekly = url.searchParams.get('range') === '2y';
     const daysPerCandle = weekly ? (crypto ? 7 : 5) : 1;
-    const dailyCloses = closes.flatMap(close => Array(daysPerCandle).fill(close));
+    const earlierCandles = crypto ? [] : Array(100).fill(93);
+    const dailyCloses = [...earlierCandles, ...closes].flatMap(close => Array(daysPerCandle).fill(close));
     const timestamps = dailyCloses.map((_, index) => {
-      if (weekly) return Date.UTC(2026, 0, 5 + Math.floor(index / daysPerCandle) * 7 + index % daysPerCandle, 16) / 1000;
+      if (weekly) {
+        const week = Math.floor(index / daysPerCandle) - earlierCandles.length;
+        return Date.UTC(2026, 0, 5 + week * 7 + index % daysPerCandle, 16) / 1000;
+      }
       if (crypto) return Date.UTC(2026, 3, 5 + index) / 1000;
-      return Date.UTC(2026, 2, 30 + Math.floor(index / 5) * 7 + index % 5, 16) / 1000;
+      const week = Math.floor((index - earlierCandles.length) / 5);
+      return Date.UTC(2026, 2, 30 + week * 7 + index % 5, 16) / 1000;
     });
     timestamps.push(Date.UTC(2026, 3, 20, 16) / 1000);
     dailyCloses.push(130); // This would invalidate the pattern if the open candle were included.
@@ -598,6 +622,42 @@ test('HH-HL jobs use completed daily and weekly candles with chart evidence for 
     assert.equal(pick.candles.at(-1).volume, volume);
     assert.equal(pick.swings.length, 4);
   }
+});
+
+test('US consolidation loads enough history and counts only completed weeks or months toward SMA 100', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-16T18:00:00Z') });
+  let completedCount = 100;
+  const requested = new Set();
+  t.mock.method(globalThis, 'fetch', async input => {
+    const url = new URL(input);
+    if (!url.pathname.endsWith('/AAPL')) return new Response(null, { status: 404 });
+    const interval = url.searchParams.get('interval');
+    requested.add(`${interval}:${url.searchParams.get('range')}`);
+    const monthly = interval === '1mo';
+    const timestamp = Array.from({ length: (completedCount + 1) * (monthly ? 1 : 5) }, (_, index) => {
+      if (monthly) return Date.UTC(2026, 10 + index - completedCount, 1, 16) / 1000;
+      const week = Math.floor(index / 5) - completedCount;
+      return Date.UTC(2026, 10, 16 + week * 7 + index % 5, 16) / 1000;
+    });
+    const close = timestamp.map(() => 100);
+    return Response.json({ chart: { result: [{
+      meta: { symbol: 'AAPL', exchangeTimezoneName: 'America/New_York' }, timestamp,
+      indicators: { quote: [{ open: close, high: close, low: close, close }] },
+    }] } });
+  });
+
+  for (const [timeframe, reference] of [['weekly', '2026-11-13'], ['monthly', '2026-10']]) {
+    const mode = `consolidation-${timeframe}`;
+    completedCount = 100;
+    const result = await runScan(mode, 'us');
+    assert.equal(result.scanned, 1000);
+    assert.equal(result.checked, 1);
+    assert.deepEqual(result.referenceSessions, [reference]);
+    assert.deepEqual(result.results, []);
+    completedCount = 99;
+    await assert.rejects(runScan(mode, 'us'), /Data harga konsolidasi belum tersedia/);
+  }
+  assert.deepEqual(requested, new Set(['1d:2y', '1mo:10y']));
 });
 
 test('crypto Golden Cross jobs use weekend closes and wait for Monday 00:00 UTC to complete the week', async (t) => {

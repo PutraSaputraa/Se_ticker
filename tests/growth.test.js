@@ -49,14 +49,30 @@ test('Growth uses comparable fiscal endpoints, matching analyst periods and two 
   assert.equal(growthValues(null, { estimates: [{ period: '-5y', growth: { raw: 0.25 } }] }).eps5Y, 25);
 });
 
-test('Growth scan returns the whole universe, uses one anonymous session and needs no price quotes', async t => {
+test('US Growth scans the full universe and requests fundamentals for stocks above the SMAs', async t => {
+  const comparisonSymbols = new Set();
+  const timestamps = Array.from({ length: 100 }, (_, index) => Date.UTC(2025, 5, index + 1, 16) / 1000);
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input);
+    if (url.pathname.includes('/chart/')) {
+      const symbol = url.pathname.split('/').at(-1);
+      const close = [...Array(99).fill(100), symbol === 'NVDA' ? 100 : 101];
+      return Response.json({ chart: { result: [{
+        meta: { symbol }, timestamp: timestamps,
+        indicators: { quote: [{ close, open: close, high: close, low: close }] },
+      }] } });
+    }
     if (url.host === 'fc.yahoo.com') return new Response(null, { status: 404, headers: { 'Set-Cookie': 'session=test; Secure' } });
     if (url.pathname.endsWith('getcrumb')) return new Response('test-session');
     if (url.pathname.endsWith('/screener')) {
-      const condition = JSON.parse(options.body).query.operands[1];
-      const symbols = condition.operator === 'gt' ? ['AAPL', 'TSLA'] : ['AMD', 'TSLA'];
+      const request = JSON.parse(options.body);
+      const [tickers, condition] = request.query.operands;
+      const submitted = new Set(tickers.operands.map(filter => filter.operands[1]));
+      assert.equal(request.size, submitted.size);
+      assert.ok(request.size <= 100);
+      for (const symbol of submitted) comparisonSymbols.add(symbol);
+      const matches = condition.operator === 'gt' ? ['AAPL', 'TSLA', 'LBTYK'] : ['AMD', 'TSLA'];
+      const symbols = matches.filter(symbol => submitted.has(symbol));
       return Response.json({ finance: { result: [{ quotes: symbols.map(symbol => ({ symbol })) }] } });
     }
     if (url.pathname.includes('quoteSummary')) return Response.json({ quoteSummary: { result: [{
@@ -65,17 +81,21 @@ test('Growth scan returns the whole universe, uses one anonymous session and nee
     return new Response(null, { status: 503 });
   });
   const result = await runScan(scanMode('growth'), 'us');
-  assert.equal(result.results.length, result.scanned);
-  assert.equal(result.results.length, 30);
+  assert.equal(result.scanned, 1000);
+  assert.equal(result.results.length, 999);
+  assert.equal(comparisonSymbols.size, 999);
+  assert.equal(result.results.some(row => row.symbol === 'NVDA'), false);
   assert.equal(result.results[0].epsNextYear, 50);
   assert.equal(result.results[0].eps5Y, null);
   assert.deepEqual(result.results.find(row => row.symbol === 'AAPL').salesTTMComparison, { passed: true, threshold: 15 });
   assert.deepEqual(result.results.find(row => row.symbol === 'AMD').salesTTMComparison, { passed: false, threshold: 15 });
+  assert.deepEqual(result.results.find(row => row.symbol === 'LBTYK').salesTTMComparison, { passed: true, threshold: 15 });
   assert.equal(result.results.find(row => row.symbol === 'TSLA').salesTTMComparison, undefined);
   assert.equal(result.results.find(row => row.symbol === 'MSFT').salesTTMComparison, undefined);
   const calls = globalThis.fetch.mock.calls.map(call => new URL(call.arguments[0]));
   assert.equal(calls.filter(url => url.host === 'fc.yahoo.com').length, 1);
-  assert.equal(calls.some(url => url.pathname.includes('/chart/')), false);
+  assert.equal(calls.filter(url => url.pathname.includes('/chart/')).length, 1000);
+  assert.equal(calls.some(url => url.pathname.endsWith('/quoteSummary/NVDA')), false);
 });
 
 test('optional historical data can complete all six checks without exposing the service key to the browser', async t => {

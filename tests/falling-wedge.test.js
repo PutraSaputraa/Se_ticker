@@ -100,10 +100,14 @@ test('uses exchange-local completed weeks, including holidays and incomplete Fri
   assert.equal(latestCompletedWedgeWeek(sessions, sessions.length - 1, '2026-11-30'), null);
 });
 
-test('scan retrieves daily quotes and reports only the completed reference week per market', async t => {
+test('US Falling Wedge checks the breakout close against the SMAs and waits for weekly confirmation', async t => {
   // The exchange closes at 21:00 UTC, so Friday's reported candle is still open.
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-20T18:00:00Z') });
-  const { sessions } = fixture();
+  const { sessions: formation } = fixture({ weeklyClose: 140 });
+  const dayMs = 86_400_000;
+  const formationStart = Date.parse(formation[0].date);
+  const earlierDates = Array.from({ length: 70 }, (_, index) => new Date(formationStart - (70 - index) * dayMs))
+    .filter(day => day.getUTCDay() > 0 && day.getUTCDay() < 6);
   const requests = [];
   t.mock.method(globalThis, 'fetch', async input => {
     const url = new URL(input);
@@ -111,11 +115,18 @@ test('scan retrieves daily quotes and reports only the completed reference week 
     assert.equal(url.searchParams.get('interval'), '1d');
     assert.equal(url.searchParams.get('range'), '1y');
     requests.push(url);
-    if (!url.pathname.endsWith('/INTC')) return new Response(null, { status: 404 });
+    const symbol = url.pathname.split('/').at(-1);
+    if (symbol !== 'INTC' && symbol !== 'AAPL') return new Response(null, { status: 404 });
+    // AAPL has the same formation and a weekly close above the averages, but its breakout fails SMA 100.
+    const close = symbol === 'INTC' ? 80 : 160;
+    const earlier = earlierDates.map(day => ({
+      date: day.toISOString().slice(0, 10), open: close, high: close + 1, low: close - 1, close, volume: 1000,
+    }));
+    const sessions = [...earlier, ...formation];
     const regularEnd = Date.parse('2026-11-20T21:00:00Z') / 1000;
     return Response.json({ chart: { result: [{
       meta: {
-        symbol: 'INTC', longName: 'Intel Corporation', currency: 'USD', exchangeTimezoneName: 'America/New_York',
+        symbol, currency: 'USD', exchangeTimezoneName: 'America/New_York',
         currentTradingPeriod: { regular: { end: regularEnd } }, regularMarketTime: regularEnd,
       },
       timestamp: sessions.map(({ date }) => Date.parse(date + 'T14:30:00Z') / 1000),
@@ -124,7 +135,7 @@ test('scan retrieves daily quotes and reports only the completed reference week 
   });
 
   const liveFriday = await runScan('falling-wedge', 'us');
-  assert.equal(liveFriday.checked, 1);
+  assert.equal(liveFriday.checked, 2);
   assert.equal(liveFriday.scanned, 1000);
   assert.equal(liveFriday.scanned, requests.length);
   assert.equal(new Set(requests.map(url => url.pathname)).size, 1000);

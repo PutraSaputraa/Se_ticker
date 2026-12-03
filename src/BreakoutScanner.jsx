@@ -513,6 +513,9 @@ export default function BreakoutScanner({ watchlist, onWatchChange, disabled, fo
             {t(intradayWedge ? 'Volume breakout di atas rata-rata {0} candle sebelumnya.'
               : 'Volume breakout di atas rata-rata {0} sesi sebelumnya.', countFormat.format(wedgeVolumeLookback))}
           </p>}
+          {region === 'us' && <p className="research-form-help">
+            {t('Harga tutup candle acuan harus di atas SMA 20, 50, dan 100.')}
+          </p>}
           {region === 'crypto' && !intradayWedge && <p className="research-form-help">
             {t(cryptoCloseLabels[isWedge ? 'weekly' : timeframe])}
           </p>}

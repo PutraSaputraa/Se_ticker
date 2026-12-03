@@ -142,7 +142,7 @@ export function findFallingWedge(sessions, confirmation) {
 }
 
 // Look for a breakout in the completed confirmation period. Its final close must hold above breakout resistance.
-export function evaluateFallingWedge(sessions, confirmation) {
+export function evaluateFallingWedge(sessions, confirmation, { checkClose } = {}) {
   if (!confirmation) return null;
   const shortestWindow = patternWindows.at(-1);
   let checked = false;
@@ -152,8 +152,10 @@ export function evaluateFallingWedge(sessions, confirmation) {
     if (!validBar(breakout) || !validVolume(breakout.volume) || !baseline.every(bar => validVolume(bar.volume))) continue;
     const averageVolume = baseline.reduce((sum, bar) => sum + bar.volume, 0) / volumeLookback;
     if (averageVolume <= 0 || !sessions.slice(index - shortestWindow, index).every(validBar)) continue;
+    const passesCloseFilter = checkClose ? checkClose(sessions, index) : true;
+    if (passesCloseFilter === null) continue;
     checked = true;
-    if (breakout.volume <= averageVolume) continue;
+    if (!passesCloseFilter || breakout.volume <= averageVolume) continue;
 
     for (const duration of patternWindows) {
       if (index < duration) continue;

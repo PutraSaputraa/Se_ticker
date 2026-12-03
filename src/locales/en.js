@@ -209,6 +209,7 @@ export const english = {
   "{0} saham dalam cakupan": "{0} stocks in scope",
   "{0} dari {1} saham diperiksa": "{0} of {1} stocks checked",
   "{0}{1} kandidat ditampilkan": "{0}{1} candidates shown",
+  "Harga tutup candle acuan harus di atas SMA 20, 50, dan 100.": "The reference candle must close above the 20, 50, and 100 SMAs.",
   "Konsolidasi aktif": "Active consolidations",
   "Falling Wedge Pattern": "Falling Wedge Pattern",
   "Cari pola Falling Wedge harian dengan breakout bervolume dan konfirmasi penutupan pekan.": "Find daily falling wedges with an above-average-volume breakout and a confirmed weekly close.",
