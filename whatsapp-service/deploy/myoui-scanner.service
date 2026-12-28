@@ -1,0 +1,24 @@
+[Unit]
+Description=Myoui WhatsApp Scanner
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=myoui-scanner
+Group=myoui-scanner
+StateDirectory=myoui-scanner
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/myoui-scanner
+EnvironmentFile=/etc/myoui/scanner.env
+ExecStart=/opt/myoui/node/bin/node /opt/myoui/app/whatsapp-service/src/index.js
+Restart=on-failure
+RestartSec=15s
+RestartPreventExitStatus=78
+TimeoutStopSec=30s
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

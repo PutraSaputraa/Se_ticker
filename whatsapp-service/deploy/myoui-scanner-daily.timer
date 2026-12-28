@@ -1,0 +1,10 @@
+[Unit]
+Description=Run all five SETicker scans at 07:30 WIB
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 Asia/Jakarta
+Persistent=true
+Unit=myoui-scanner-daily.service
+
+[Install]
+WantedBy=timers.target

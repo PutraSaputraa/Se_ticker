@@ -18,6 +18,7 @@ import StockDetailPage from './pages/StockDetailPage.jsx';
 import WatchlistPage from './pages/WatchlistPage.jsx';
 import RecommendPage from './pages/RecommendPage.jsx';
 import JournalPage from './pages/JournalPage.jsx';
+import ScannerWhatsAppPage from './pages/ScannerWhatsAppPage.jsx';
 
 const navigation = [
   { to: '/', name: 'Dashboard', icon: 'dashboard' },
@@ -222,6 +223,7 @@ function TopBar({ user, account }) {
                   disabled={signingOut} onClick={editUsername}>
                   <WorkspaceIcon name="edit" size={16} /> {t('Ubah username')}
                 </button>
+                <Link to="/whatsapp" className="text-button account-edit-username">{t('WhatsApp Scanner')}</Link>
                 {mobile && <div className="account-language">
                   <span>{t('Bahasa')}</span>
                   <LanguageSwitcher fullLabels />
@@ -288,6 +290,7 @@ export default function App({ user }) {
             <Route path="/stock/:symbol" element={<StockDetailPage account={account} />} />
             <Route path="/watchlist" element={<WatchlistPage account={account} uid={user.uid} />} />
             <Route path="/rekomendasi" element={<RecommendPage account={account} />} />
+            <Route path="/whatsapp" element={<ScannerWhatsAppPage user={user} />} />
             <Route path="/screener" element={<Navigate to="/" replace />} />
             <Route path="/jurnal" element={<JournalPage account={account} uid={user.uid} />} />
             <Route path="*" element={<DashboardPage account={account} uid={user.uid} />} />

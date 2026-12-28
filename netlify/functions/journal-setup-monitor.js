@@ -1,37 +1,12 @@
-import { FieldPath, FieldValue, Firestore } from '@google-cloud/firestore';
+import { FieldPath, FieldValue } from '@google-cloud/firestore';
 import { normalizeAccountData } from '../../src/accountData.js';
 import { journalSetupsCollection, tradeFromTriggeredSetup } from '../../src/journalSetups.js';
 import { openWalletPosition, summarizeWallet } from '../../src/wallet.js';
 import price from './price.js';
+import { serverFirestore } from './shared/serverFirestore.js';
 
 const pageSize = 16;
 const quoteConcurrency = 8;
-let firestore;
-
-function monitorDatabase() {
-  if (firestore) return firestore;
-  if (process.env.NETLIFY_DEV === 'true' && process.env.FIRESTORE_EMULATOR_HOST) {
-    firestore = new Firestore({ projectId: 'demo-seticker' });
-    return firestore;
-  }
-
-  const projectId = process.env.VITE_FIREBASE_PROJECT_ID?.trim();
-  let key;
-  try {
-    key = JSON.parse(process.env.JOURNAL_FIRESTORE_CREDENTIALS ?? 'null');
-  } catch {
-    throw new Error('JOURNAL_FIRESTORE_CREDENTIALS harus berupa JSON service account.');
-  }
-  if (!projectId || key?.project_id !== projectId || !key.client_email || !key.private_key) {
-    throw new Error('Service account Firestore untuk pemantau Jurnal belum dikonfigurasi.');
-  }
-
-  firestore = new Firestore({
-    projectId,
-    credentials: { client_email: key.client_email, private_key: key.private_key },
-  });
-  return firestore;
-}
 
 async function latestQuote(pair) {
   const params = new URLSearchParams({ mode: 'journal', symbol: pair });
@@ -129,7 +104,7 @@ export async function monitorJournalSetups(db, getQuote = latestQuote) {
 
 export default async function journalSetupMonitor() {
   try {
-    const result = await monitorJournalSetups(monitorDatabase());
+    const result = await monitorJournalSetups(serverFirestore());
     if (result.checked > 0) console.info('Pemantauan setup Jurnal selesai.', result);
     return new Response(null, { status: result.failed ? 503 : 204 });
   } catch (error) {

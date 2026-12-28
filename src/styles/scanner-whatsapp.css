@@ -1,0 +1,33 @@
+.whatsapp-workspace { max-width: 52rem; margin-inline: auto; }
+.whatsapp-panel { display: grid; gap: 1rem; }
+.whatsapp-panel-heading, .whatsapp-section {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: .9rem 1.4rem;
+  flex-wrap: wrap;
+}
+.whatsapp-panel-heading h1 { margin: 0 0 .3rem; font-size: clamp(1.35rem, 3vw, 1.85rem); }
+.whatsapp-panel-heading p, .whatsapp-note { margin: 0; color: var(--muted); line-height: 1.5; }
+.whatsapp-panel h2 { margin: 0 0 .3rem; font-size: 1rem; }
+.whatsapp-section { padding-block: .9rem; border-top: 1px solid var(--border); }
+.whatsapp-section > div:first-child, .whatsapp-panel-heading > div { flex: 1 1 16rem; }
+.whatsapp-panel .check-button { min-height: 2.45rem; }
+.whatsapp-pairing { flex: 1 1 100%; padding: 1rem; background: var(--surface-muted); border: 1px solid var(--border); border-radius: .5rem; }
+.whatsapp-code { display: inline-block; margin-bottom: .7rem; font: 700 clamp(1.23rem, 5vw, 1.65rem) ui-monospace, monospace; }
+.whatsapp-actions { display: flex; align-items: center; gap: .55rem 1rem; flex-wrap: wrap; }
+.whatsapp-pairing .whatsapp-note { margin-top: .65rem; }
+.whatsapp-open { display: inline-flex; align-items: center; text-decoration: none; }
+.whatsapp-toggle { display: flex; align-items: center; gap: .65rem; font-weight: 600; min-height: 2.5rem; }
+.whatsapp-toggle input { accent-color: var(--workspace-action); width: 1.1rem; height: 1.1rem; }
+.whatsapp-report-actions { border-top: 1px solid var(--border); padding-top: .9rem; }
+.whatsapp-summary { margin-block: .8rem; }
+.whatsapp-summary p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.whatsapp-scan-mode { padding: .7rem 0; border-top: 1px solid var(--border); }
+.whatsapp-scan-mode summary { cursor: pointer; }
+.whatsapp-scan-mode summary span { color: var(--muted); margin-inline-start: .65rem; }
+.whatsapp-scan-mode p { color: var(--muted); font-size: .9rem; }
+.whatsapp-tickers { list-style: none; display: grid; gap: .4rem; padding: 0; }
+.whatsapp-tickers li { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
+.whatsapp-tickers li span { color: var(--muted); font-size: .9rem; }
+.scanner-whatsapp-entry { justify-self: end; }

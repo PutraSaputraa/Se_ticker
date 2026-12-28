@@ -69,6 +69,22 @@ Pengujian mencakup isolasi akun, penolakan akses tamu, validasi dokumen dan lamp
 
 ## Build dan deploy
 
+### WhatsApp Scanner Myoui
+
+Pengguna yang sudah masuk membuka **Scanner > WhatsApp Scanner**, membuat kode `ST-…`, lalu mengirim kodenya ke nomor Myoui. Kode berlaku 10 menit. Setelah terhubung, pengguna bisa mengaktifkan **Kirim ringkasan harian**, bertanya lewat WhatsApp, atau membalas `STOP` untuk berhenti menerima ringkasan.
+
+Timer `myoui-scanner-daily.timer` di VPS memulai lima mode Scanner untuk semua bursa saham pada 07.30 WIB. Konektor `myoui-scanner.service` melayani chat dan mengirim ringkasan setelah laporan tersimpan. Sesi WhatsApp, titik lanjut job, dan catatan pengiriman berada di `/var/lib/myoui-scanner`. Kenari menggunakan `KENARI_API_KEY` milik SETicker dengan `agnes-2-5-flash:free` dan cadangan `kenari-free`, kecuali model ditentukan melalui `KENARI_MODEL` atau `KENARI_FALLBACK_MODEL`.
+
+Untuk deploy, tempatkan `whatsapp-service/` dan `src/scannerDaily.js` di `/opt/myoui/app`, pasang dependensi Node dari lockfile, dan salin unit dari `whatsapp-service/deploy/` ke systemd. Simpan `SCANNER_WA_CONNECTOR_KEY` acak 32 byte dalam format hex di `/etc/myoui/scanner.env` dengan izin `0600`. Isi `SCANNER_WA_CONNECTOR_DIGEST` di Netlify dengan SHA-256 dari string hex tersebut. Netlify Functions memakai kredensial Firestore yang sudah digunakan pemantau Jurnal.
+
+Untuk menautkan sesi lewat QR, jalankan perintah berikut dari SSH interaktif setelah layanan dihentikan, lalu jalankan lagi `myoui-scanner.service` setelah WhatsApp terhubung.
+
+```sh
+sudo -u myoui-scanner -H env SCANNER_WA_STATE_DIR=/var/lib/myoui-scanner /opt/myoui/node/bin/node /opt/myoui/app/whatsapp-service/src/index.js --pair
+```
+
+### Frontend
+
 ```sh
 npm run build
 ```

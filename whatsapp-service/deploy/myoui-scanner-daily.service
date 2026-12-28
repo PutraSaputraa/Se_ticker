@@ -1,0 +1,20 @@
+[Unit]
+Description=Daily SETicker scan and Kenari report
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=myoui-scanner
+Group=myoui-scanner
+StateDirectory=myoui-scanner
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/myoui-scanner
+EnvironmentFile=/etc/myoui/scanner.env
+ExecStart=/opt/myoui/node/bin/node /opt/myoui/app/whatsapp-service/src/daily.js
+Restart=on-failure
+RestartSec=3min
+TimeoutStartSec=90min
+UMask=0077
