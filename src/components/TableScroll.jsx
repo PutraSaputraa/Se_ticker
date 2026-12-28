@@ -1,7 +1,7 @@
 import useTranslation from '../useTranslation.js';
 import { useEffect, useId, useRef, useState } from 'react';
 
-export default function TableScroll({ label, className, children, scrollable = true }) {
+export default function TableScroll({ label, className, children, scrollable = true, focusable = false }) {
   const { t } = useTranslation();
   const scrollRef = useRef(null);
   const hintId = useId();
@@ -26,7 +26,7 @@ export default function TableScroll({ label, className, children, scrollable = t
       <div
         ref={scrollRef}
         className={className ? `table-scroll ${className}` : 'table-scroll'}
-        tabIndex={showHint ? 0 : undefined}
+        tabIndex={showHint || (scrollable && focusable) ? 0 : undefined}
         role={scrollable ? 'region' : undefined}
         aria-label={scrollable ? t(label) : undefined}
         aria-describedby={showHint ? hintId : undefined}

@@ -1,35 +1,348 @@
-.whatsapp-workspace { max-width: 52rem; margin-inline: auto; }
+.whatsapp-workspace { max-width: 54rem; }
+.scanner-report-workspace { max-width: var(--workspace-content-width); }
+.scanner-page-heading { padding-block: 0.2rem; }
+.scanner-page-heading > div:first-child { flex: 1 1 17rem; min-width: 0; }
+.whatsapp-workspace .scanner-page-heading .journal-help { display: block; font-size: 0.9375rem; }
+.scanner-back { gap: 0.45rem; }
+.scanner-back svg, .whatsapp-actions svg { flex: none; }
+
+.whatsapp-settings, .scanner-report-workspace .journal-section { box-shadow: none; }
+.whatsapp-settings { gap: 0; padding-block: 0; }
+.whatsapp-settings h2 { font-size: 1.125rem; }
+.whatsapp-settings h3 { margin: 0 0 0.2rem; font-size: 1rem; font-weight: 650; }
+.whatsapp-connection-row, .whatsapp-setting-row, .whatsapp-service-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.1rem;
+  min-width: 0;
+  padding-block: 0.95rem;
+}
+.whatsapp-connection-row { flex-wrap: wrap; }
+.whatsapp-connection-info, .whatsapp-connection-heading, .whatsapp-phone-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.whatsapp-connection-info { gap: 0.85rem; }
+.whatsapp-connection-heading { flex-wrap: wrap; gap: 0.3rem 0.75rem; }
+.whatsapp-connection-heading h2 { margin: 0; }
+.whatsapp-brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--field-radius);
+  color: var(--positive);
+  background: var(--positive-soft);
+}
+.whatsapp-phone-row { gap: 0.18rem; }
+.whatsapp-phone { font-variant-numeric: tabular-nums; font-weight: 600; }
+.whatsapp-phone-row .whatsapp-icon-button { border-color: transparent; background: transparent; }
+.whatsapp-phone-row .whatsapp-icon-button:hover:not(:disabled) { background: var(--surface-hover); }
+.whatsapp-icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--touch-size);
+  min-block-size: var(--touch-size);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background: var(--surface);
+  color: var(--text);
+}
+.whatsapp-icon-button:hover:not(:disabled) { border-color: var(--field-border); background: var(--surface-hover); }
+.whatsapp-icon-button:active:not(:disabled) { background: var(--surface-tint); }
+.whatsapp-disconnect { flex: none; }
+.whatsapp-settings .journal-danger-button:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.whatsapp-pairing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.25rem;
+  margin-bottom: 0.95rem;
+  padding: 0.85rem;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+}
+.whatsapp-code { display: inline-block; margin-bottom: 0.25rem; font-size: 1.25rem; font-weight: 650; letter-spacing: 0.055em; }
+.whatsapp-service-note { flex-wrap: wrap; padding-top: 0; }
+.whatsapp-setting-row { border-top: 1px solid var(--border); }
+.whatsapp-setting-row > div { min-width: 0; }
+.whatsapp-schedule { display: flex; align-items: center; gap: 0.4rem; margin: 0.35rem 0 0; color: var(--muted); font-size: 0.8125rem; }
+.whatsapp-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: none;
+  gap: 0.55rem;
+  min-height: var(--touch-size);
+  padding: 0 0.1rem 0 0.35rem;
+  border: 0;
+  border-radius: var(--field-radius);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.whatsapp-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 2.65rem;
+  height: 1.45rem;
+  border: 1px solid var(--field-border);
+  border-radius: 1rem;
+  background: var(--surface-tint);
+  transition: background-color var(--motion-fast) var(--motion-ease), border-color var(--motion-fast) var(--motion-ease);
+}
+.whatsapp-switch-track::after {
+  content: "";
+  position: absolute;
+  inset: 0.16rem auto auto 0.16rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease);
+}
+.whatsapp-switch[aria-checked="true"] { color: var(--text); }
+.whatsapp-switch[aria-checked="true"] .whatsapp-switch-track { border-color: var(--workspace-action-active); background: var(--workspace-action); }
+.whatsapp-switch[aria-checked="true"] .whatsapp-switch-track::after { transform: translateX(1.18rem); background: var(--workspace-on-action); }
+.whatsapp-switch:hover:not(:disabled) .whatsapp-switch-track { border-color: var(--action-text); }
+.whatsapp-switch:disabled, .whatsapp-icon-button:disabled { opacity: 0.52; }
+.whatsapp-actions { display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+.whatsapp-actions > :is(.scan-button, .journal-secondary-button) { gap: 0.45rem; }
+.whatsapp-report-actions { border-top: 1px solid var(--border); padding-block: 0.95rem; }
+.whatsapp-report-actions .scan-button { background: var(--workspace-action); box-shadow: none; }
+.whatsapp-report-actions .scan-button:hover { background: var(--workspace-action-hover); transform: none; }
+.whatsapp-report-actions .scan-button:active { background: var(--workspace-action-active); }
+.whatsapp-assistant-anchor { min-width: 0; }
+.whatsapp-assistant-anchor .assistant-panel { padding: var(--workspace-card-padding); border-radius: var(--workspace-card-radius); box-shadow: none; }
+.whatsapp-note { margin: 0; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+
+.scanner-status { display: inline-flex; align-items: center; gap: 0.42rem; color: var(--muted); font-size: 0.8125rem; font-weight: 600; }
+.scanner-status::before { content: ""; flex: 0 0 0.43rem; height: 0.43rem; border-radius: 50%; background: currentColor; }
+.scanner-status[data-tone="positive"], .scanner-row-signal[data-tone="positive"] { color: var(--positive); }
+.scanner-status[data-tone="warning"] { color: var(--warning); }
+.scanner-status[data-tone="error"], .scanner-row-signal[data-tone="error"] { color: var(--danger); }
+.scanner-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.45rem 0.7rem;
+  margin-block: 0.45rem 0.85rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  font-size: 0.875rem;
+}
+.scanner-feedback p { margin: 0; }
+.scanner-feedback[data-tone="success"] { justify-content: flex-start; background: var(--positive-soft); color: var(--positive); }
+.scanner-feedback[data-tone="error"] { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
+
+.scanner-report-meta, .scanner-mode-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem 0.9rem;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.scanner-report-meta { margin-top: 0.45rem; }
+.scanner-report-meta time { color: var(--text); font-weight: 600; }
+.scanner-report-links .text-button { min-height: var(--touch-size); display: inline-flex; align-items: center; }
+.scanner-report-metrics {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1px;
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--workspace-card-radius);
+  background: var(--border);
+}
+.scanner-report-metrics > div { min-width: 0; padding: 0.8rem var(--workspace-card-padding); background: var(--surface); }
+.scanner-report-metrics dt { color: var(--muted); font-size: 0.8125rem; }
+.scanner-report-metrics dd { margin: 0.25rem 0 0; font-size: clamp(1.15rem, 2.35cqi, 1.65rem); font-weight: 650; line-height: 1.25; }
+.scanner-report-metrics dd span { color: var(--muted); font-size: 0.8em; font-weight: 500; }
+.scanner-report-summary { padding-block: 0.55rem; gap: 0; }
+.scanner-report-summary summary { display: flex; align-items: center; gap: 0.55rem; min-height: var(--touch-size); color: var(--text); font-weight: 600; cursor: pointer; list-style: none; }
+.scanner-report-summary summary::-webkit-details-marker { display: none; }
+.scanner-report-summary summary svg:last-child { margin-inline-start: auto; color: var(--muted); }
+.scanner-report-summary[open] summary svg:last-child { transform: rotate(180deg); }
+.scanner-report-summary p { margin: 0.35rem 0 0.45rem; max-width: 82ch; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.875rem; line-height: 1.6; }
+.scanner-results { gap: 0; padding: 0; overflow: clip; }
+.scanner-report-tabs {
+  display: flex;
+  gap: 0.15rem;
+  padding-inline: calc(var(--workspace-card-padding) / 2);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+  scroll-padding-inline: 0.55rem;
+}
+.scanner-report-tabs button {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0.35rem;
+  min-height: var(--touch-size);
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.scanner-report-tabs button:focus-visible { outline-offset: -3px; }
+.scanner-report-tabs button:hover { color: var(--text); background: var(--surface-muted); }
+.scanner-report-tabs button[aria-selected="true"] { border-bottom-color: var(--workspace-action); color: var(--text); background: var(--surface-muted); }
+.scanner-tab-count { color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+.scanner-results-panel { display: grid; gap: 0.7rem; min-width: 0; padding: var(--workspace-card-padding); }
+.scanner-report-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 0.55rem 0.75rem; }
+.scanner-report-filters label {
+  display: grid;
+  gap: 0.2rem;
+  flex: 0 1 11rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.scanner-report-filters .scanner-search { flex: 1 1 15rem; }
+.scanner-search-control { position: relative; display: block; min-width: 0; }
+.scanner-search-control svg { position: absolute; inset-inline-start: 0.65rem; inset-block-start: 50%; transform: translateY(-50%); pointer-events: none; }
+.scanner-report-filters :is(select, input) {
+  min-width: 0;
+  min-height: var(--touch-size);
+  width: 100%;
+  padding: 0.42rem 0.6rem;
+  border: 1px solid var(--field-border);
+  border-radius: var(--field-radius);
+  background: var(--field);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.scanner-search-control input { padding-inline-start: 2.05rem; }
+.scanner-table-scroll {
+  container-type: inline-size;
+  max-height: min(55vh, 34rem);
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline-start: 10rem;
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+}
+.scanner-report-table { width: 100%; min-width: 31rem; border-collapse: separate; border-spacing: 0; }
+.scanner-report-table :is(th, td) { padding: 0.42rem 0.65rem; vertical-align: middle; }
+.scanner-report-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-heading); text-align: left; }
+.scanner-report-table .num, .scanner-report-table .scanner-table-actions { text-align: right; white-space: nowrap; }
+.scanner-report-table :is(thead th:first-child, .research-instrument) {
+  position: sticky;
+  inset-inline-start: 0;
+  width: clamp(9rem, 24cqi, 17rem);
+  min-width: 9rem;
+  border-inline-end: 1px solid var(--border);
+}
+.scanner-report-table thead th:first-child { z-index: 3; }
+.scanner-report-table .research-instrument { z-index: 1; text-align: left; }
+.scanner-report-table .research-ticker { color: var(--text); }
+.scanner-report-table .research-ticker:hover { color: var(--action-text); }
+.scanner-stock-row:nth-child(even) { --scanner-stock-background: var(--surface-muted); }
+.scanner-stock-row:is(:hover, :focus-within, [data-open="true"]) { --scanner-stock-background: var(--surface-hover); }
+.scanner-stock-row > * { background: var(--scanner-stock-background, var(--surface)); }
+.scanner-company {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scanner-session-cell, .scanner-row-signal { white-space: nowrap; }
+.scanner-row-signal { font-size: 0.8125rem; font-weight: 600; }
+.scanner-signal-method { display: block; color: var(--muted); font-size: 0.75rem; }
+.scanner-table-actions .whatsapp-icon-button { background: transparent; }
+.scanner-row-details[aria-expanded="true"] svg { transform: rotate(180deg); }
+.scanner-report-table .scanner-stock-detail-row > td { padding: 0; background: var(--surface-muted); }
+.scanner-result-detail { position: sticky; inset-inline-start: 0; width: min(100cqi, 100%); padding: 0.65rem 0.85rem; white-space: normal; }
+.scanner-result-detail dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 0.6rem 1.1rem; margin: 0 0 0.55rem; }
+.scanner-result-detail dt { color: var(--muted); font-size: 0.8125rem; }
+.scanner-result-detail dd { margin: 0.12rem 0 0; font-weight: 600; }
+.scanner-result-detail .journal-secondary-button { gap: 0.45rem; }
+.scanner-pagination { display: flex; align-items: center; justify-content: space-between; gap: 0.45rem 0.7rem; flex-wrap: wrap; }
+.scanner-page-number { min-width: 2.75rem; color: var(--muted); font-size: 0.8125rem; text-align: center; }
+.scanner-pagination .text-button { min-height: var(--touch-size); }
+.scanner-empty { display: flex; align-items: center; justify-content: space-between; gap: 0.65rem 1rem; flex-wrap: wrap; color: var(--muted); }
+.scanner-empty p { margin: 0; }
+.scanner-placeholder { min-width: 0; }
+.whatsapp-placeholder { display: grid; gap: 0.5rem; padding-block: 1.05rem; }
+.scanner-skeleton {
+  display: block;
+  min-height: 0.85rem;
+  border-radius: var(--field-radius);
+  background: var(--surface-tint);
+  animation: scanner-skeleton 1.5s ease-in-out infinite alternate;
+}
+.scanner-skeleton--title { width: min(14rem, 65%); min-height: 1rem; }
+.whatsapp-placeholder .scanner-skeleton:last-child { width: min(20rem, 80%); }
+.scanner-skeleton-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.65rem; }
+.scanner-skeleton-metrics .scanner-skeleton { min-height: 3.45rem; }
+.scanner-skeleton-rows { display: grid; gap: 0.55rem; }
+.scanner-skeleton-rows .scanner-skeleton { min-height: 2.25rem; }
+.scanner-visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@keyframes scanner-skeleton { from { opacity: 0.55; } to { opacity: 0.95; } }
+
+@media (max-width: 42rem) {
+  .scanner-page-heading .scanner-back { min-width: 0; }
+  .whatsapp-connection-row, .whatsapp-setting-row { gap: 0.55rem 0.7rem; }
+  .whatsapp-connection-info { gap: 0.65rem; }
+  .whatsapp-switch { gap: 0.28rem; }
+  .whatsapp-switch-text { font-size: 0.75rem; }
+  .whatsapp-pairing > .whatsapp-actions { width: 100%; }
+  .whatsapp-report-actions > :is(.scan-button, .journal-secondary-button) { flex: 1 1 11rem; }
+  .whatsapp-assistant-anchor .assistant-suggestions { row-gap: 0; }
+  .whatsapp-assistant-anchor .assistant-suggestions .text-button { min-height: var(--touch-size); text-align: left; }
+  .scanner-report-metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scanner-report-metrics > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .scanner-report-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scanner-report-filters .scanner-search { grid-column: 1 / -1; }
+  .scanner-report-filters :is(input, select) { font-size: 1rem; }
+  .scanner-report-tabs button { padding-inline: 0.55rem; }
+  .scanner-skeleton-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scanner-skeleton { animation: none; }
+  .whatsapp-switch-track, .whatsapp-switch-track::after { transition: none; }
+}
+
 .whatsapp-panel { display: grid; gap: 1rem; }
-.whatsapp-panel-heading, .whatsapp-section {
+.whatsapp-panel-heading {
   display: flex;
   align-items: start;
   justify-content: space-between;
   gap: .9rem 1.4rem;
   flex-wrap: wrap;
 }
-.whatsapp-panel-heading h1 { margin: 0 0 .3rem; font-size: clamp(1.35rem, 3vw, 1.85rem); }
-.whatsapp-panel-heading p, .whatsapp-note { margin: 0; color: var(--muted); line-height: 1.5; }
+.whatsapp-panel-heading p { margin: 0; color: var(--muted); line-height: 1.5; }
 .whatsapp-panel h2 { margin: 0 0 .3rem; font-size: 1rem; }
-.whatsapp-section { padding-block: .9rem; border-top: 1px solid var(--border); }
-.whatsapp-section > div:first-child, .whatsapp-panel-heading > div { flex: 1 1 16rem; }
+.whatsapp-panel-heading > div { flex: 1 1 16rem; }
 .whatsapp-panel .check-button { min-height: 2.45rem; }
-.whatsapp-pairing { flex: 1 1 100%; padding: 1rem; background: var(--surface-muted); border: 1px solid var(--border); border-radius: .5rem; }
-.whatsapp-code { display: inline-block; margin-bottom: .7rem; font: 700 clamp(1.23rem, 5vw, 1.65rem) ui-monospace, monospace; }
-.whatsapp-actions { display: flex; align-items: center; gap: .55rem 1rem; flex-wrap: wrap; }
-.whatsapp-pairing .whatsapp-note { margin-top: .65rem; }
-.whatsapp-open { display: inline-flex; align-items: center; text-decoration: none; }
-.whatsapp-toggle { display: flex; align-items: center; gap: .65rem; font-weight: 600; min-height: 2.5rem; }
-.whatsapp-toggle input { accent-color: var(--workspace-action); width: 1.1rem; height: 1.1rem; }
-.whatsapp-report-actions { border-top: 1px solid var(--border); padding-top: .9rem; }
-.whatsapp-summary { margin-block: .8rem; }
-.whatsapp-summary p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
-.whatsapp-scan-mode { padding: .7rem 0; border-top: 1px solid var(--border); }
-.whatsapp-scan-mode summary { cursor: pointer; }
-.whatsapp-scan-mode summary span { color: var(--muted); margin-inline-start: .65rem; }
-.whatsapp-scan-mode p { color: var(--muted); font-size: .9rem; }
-.whatsapp-tickers { list-style: none; display: grid; gap: .4rem; padding: 0; }
-.whatsapp-tickers li { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
-.whatsapp-tickers li span { color: var(--muted); font-size: .9rem; }
 .assistant-panel .whatsapp-panel-heading h2 { font-size: 1.35rem; }
 .assistant-turn { border-top: 1px solid var(--border); padding-top: .9rem; min-width: 0; }
 .assistant-turn h3 { font-size: 1rem; }
