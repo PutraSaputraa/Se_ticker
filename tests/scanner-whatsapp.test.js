@@ -4,7 +4,7 @@ import { dailyScannerModes, namedStock, scannerDay } from '../src/scannerDaily.j
 import { digestFacts, formatDailyWhatsApp, scannerSnapshot } from '../netlify/functions/shared/scannerWhatsAppReports.js';
 import { digestId, validConnectorSecret } from '../netlify/functions/shared/scannerWhatsAppLinks.js';
 import { describeStage2, scoreStage2, stockTrendSample } from '../netlify/functions/shared/assistantStage2.js';
-import { assistantPortfolio } from '../netlify/functions/shared/scannerStockAssistant.js';
+import { assistantPortfolio, verifiedStockFacts } from '../netlify/functions/shared/scannerStockAssistant.js';
 import { stopLossReached } from '../netlify/functions/shared/scannerStopLoss.js';
 import worker from '../netlify/functions/scanner-whatsapp-worker.js';
 import link from '../netlify/functions/scanner-whatsapp.js';
@@ -64,6 +64,10 @@ test('Stage 2 membedakan gagal dan tidak tersedia serta menjaga nama emiten', ()
   assert.equal(scored.rules[7].status, 'pass');
   assert.equal(scored.passed + scored.failed + scored.missing, 8);
   assert.equal(namedStock(sample), '002352.SZ (S.F. Holding Co., Ltd.)');
+  const facts = verifiedStockFacts([{ ...sample, current: before }], true);
+  assert.match(facts, /002352\.SZ \(S\.F\. Holding Co\., Ltd\.\)/);
+  assert.match(facts, /Kriteria gagal ·/);
+  assert.match(facts, /Data belum tersedia · RS Rating/);
 });
 
 test('stop-loss menjaga arah, waktu dan mata uang, serta portofolio menilai posisi dengan nominal asli', () => {
