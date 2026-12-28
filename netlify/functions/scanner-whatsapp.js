@@ -1,9 +1,26 @@
 import { firebaseConfig, verifyUser } from './shared/firebaseUser.js';
 import { serverFirestore } from './shared/serverFirestore.js';
 import {
-  disconnectScannerLink, issueScannerCode, readLink, scannerWhatsAppFailure, scannerWhatsAppResponse, updateScannerDelivery,
+  digestId, disconnectScannerLink, issueScannerCode, readLink, ScannerWhatsAppError,
+  scannerWhatsAppFailure, scannerWhatsAppResponse, updateScannerDelivery,
 } from './shared/scannerWhatsAppLinks.js';
 import { getScannerReport } from './shared/scannerWhatsAppReports.js';
+import { answerStockQuestion } from './shared/scannerStockAssistant.js';
+
+async function assistantReply(db, uid, request) {
+  const body = await request.json().catch(() => null);
+  const question = typeof body?.question === 'string' ? body.question.trim() : '';
+  if (!question || question.length > 1200) throw new ScannerWhatsAppError(400, 'Masukkan pertanyaan hingga 1.200 karakter.');
+  const ref = db.collection('scannerStockChatRate').doc(digestId(uid));
+  await db.runTransaction(async (transaction) => {
+    const data = (await transaction.get(ref)).data();
+    const now = Date.now();
+    if (data?.nextAt > now) throw new ScannerWhatsAppError(429, 'Tunggu beberapa detik sebelum bertanya lagi.');
+    transaction.set(ref, { nextAt: now + 5_000 });
+  });
+  const report = await getScannerReport(db);
+  return answerStockQuestion(db, { uid, question, focus: body.focus, report });
+}
 
 export default async function scannerWhatsApp(request) {
   if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method)) {
@@ -19,13 +36,15 @@ export default async function scannerWhatsApp(request) {
     if (!uid) return scannerWhatsAppResponse({ error: 'Silakan masuk kembali.' }, 401);
     const db = serverFirestore();
 
+    const url = new URL(request.url);
+    if (request.method === 'POST' && url.searchParams.has('assistant')) return scannerWhatsAppResponse(await assistantReply(db, uid, request));
     if (request.method === 'POST') return scannerWhatsAppResponse(await issueScannerCode(db, uid), 201);
     if (request.method === 'DELETE') return scannerWhatsAppResponse(await disconnectScannerLink(db, uid));
     if (request.method === 'PATCH') {
       const body = await request.json().catch(() => null);
-      return scannerWhatsAppResponse(await updateScannerDelivery(db, uid, body?.daily));
+      return scannerWhatsAppResponse(await updateScannerDelivery(db, uid, body));
     }
-    const report = new URL(request.url).searchParams.get('report');
+    const report = url.searchParams.get('report');
     if (report) {
       const data = await getScannerReport(db, report === 'latest' ? null : report);
       return scannerWhatsAppResponse({ report: data });

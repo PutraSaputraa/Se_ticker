@@ -30,7 +30,9 @@ export function scannerApi() {
     worker: (action, body, timeoutMs) => request('scanner-whatsapp-worker', {
       method: 'POST', body: { ...body, action }, worker: true, timeoutMs,
     }),
-    start: (mode, region) => request('breakout-start', { method: 'POST', params: { mode, region, lang: 'id' } }),
+    start: (mode, region, collectStage2) => request('breakout-start', {
+      method: 'POST', params: { mode, region, lang: 'id', ...(collectStage2 && { assistant: 'stage2' }) }, worker: collectStage2,
+    }),
     status: (jobId) => request('breakout-status', { params: { jobId } }),
   };
 }

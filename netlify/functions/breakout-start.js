@@ -1,5 +1,6 @@
 import { scanMode, scanRegionError, scanScopeTotal, scanWaitMs } from './shared/scanCore.js';
 import { jobHeaders, scanJobs, scanJobDurationMs } from './shared/scanJobs.js';
+import { validConnectorSecret } from './shared/scannerWhatsAppLinks.js';
 
 const dispatchError = 'Pekerja pemindaian belum bisa dimulai. Coba lagi.';
 
@@ -26,7 +27,9 @@ export default async function breakoutStart(request) {
     const createdAt = Date.now();
     const total = scanScopeTotal(mode, region);
     const progress = total === null ? undefined : { total, processed: 0, checked: 0, failed: 0 };
-    const job = { status: 'pending', mode, region, language, createdAt, deadlineAt: createdAt + scanJobDurationMs, progress };
+    const collectStage2 = mode === 'scan' && params.get('assistant') === 'stage2'
+      && validConnectorSecret(request.headers.get('x-scanner-connector-key'));
+    const job = { status: 'pending', mode, region, language, collectStage2, createdAt, deadlineAt: createdAt + scanJobDurationMs, progress };
     const { etag } = await store.setJSON(jobId, job);
 
     try {

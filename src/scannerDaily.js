@@ -14,3 +14,7 @@ export const dailyScannerModes = [
 export const scannerDay = (date = Date.now()) => jakartaDate.format(date);
 export const scannerReportDate = /^\d{4}-\d{2}-\d{2}$/;
 export const scannerPairingCode = /^ST-[A-HJ-NP-Z2-9]{8}$/;
+
+export function namedStock({ symbol, name }) {
+  return `${symbol} (${name && name !== symbol ? name : 'nama emiten belum tersedia'})`;
+}

@@ -2,17 +2,12 @@ import { FieldPath, FieldValue } from '@google-cloud/firestore';
 import { normalizeAccountData } from '../../src/accountData.js';
 import { journalSetupsCollection, tradeFromTriggeredSetup } from '../../src/journalSetups.js';
 import { openWalletPosition, summarizeWallet } from '../../src/wallet.js';
-import price from './price.js';
 import { serverFirestore } from './shared/serverFirestore.js';
+import { journalQuoteCache, latestJournalQuote } from './shared/journalQuote.js';
+import { monitorScannerStopLosses } from './shared/scannerStopLoss.js';
 
 const pageSize = 16;
 const quoteConcurrency = 8;
-
-async function latestQuote(pair) {
-  const params = new URLSearchParams({ mode: 'journal', symbol: pair });
-  const response = await price(new Request(`https://localhost/price?${params}`));
-  return response.ok ? response.json() : null;
-}
 
 async function activateSetups(db, uid, items, quotes) {
   const accountRef = db.collection('users').doc(uid);
@@ -57,7 +52,7 @@ async function activateSetups(db, uid, items, quotes) {
   });
 }
 
-export async function monitorJournalSetups(db, getQuote = latestQuote) {
+export async function monitorJournalSetups(db, getQuote = latestJournalQuote) {
   const cursorRef = db.collection('journalSetupMonitor').doc('cursor');
   const cursor = (await cursorRef.get()).data()?.after ?? null;
   const queue = db.collection(journalSetupsCollection).orderBy(FieldPath.documentId()).limit(pageSize);
@@ -104,7 +99,14 @@ export async function monitorJournalSetups(db, getQuote = latestQuote) {
 
 export default async function journalSetupMonitor() {
   try {
-    const result = await monitorJournalSetups(serverFirestore());
+    const db = serverFirestore();
+    const quoteFor = journalQuoteCache();
+    const stopLosses = monitorScannerStopLosses(db, quoteFor).catch((error) => {
+      console.error('Pemantau stop-loss Myoui gagal.', { name: error.name, code: error.code });
+    });
+    const [setups] = await Promise.allSettled([monitorJournalSetups(db, quoteFor), stopLosses]);
+    if (setups.status === 'rejected') throw setups.reason;
+    const result = setups.value;
     if (result.checked > 0) console.info('Pemantauan setup Jurnal selesai.', result);
     return new Response(null, { status: result.failed ? 503 : 204 });
   } catch (error) {

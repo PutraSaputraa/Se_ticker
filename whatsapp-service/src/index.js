@@ -55,7 +55,27 @@ async function sendOnce(id, sender, text) {
   }
 }
 
-async function sendDaily() {
+async function sendBatch(action) {
+  let cursor = null;
+  do {
+    const batch = await api.worker(action, { cursor });
+    for (const { id, lease, senderId, text } of batch.deliveries) {
+      try {
+        const receipt = { id, lease };
+        if (!sent.has(id)) {
+          const { accepted } = await api.worker('delivery-check', receipt);
+          if (!accepted || !await sendOnce(id, senderId, text || batch.text)) continue;
+        }
+        await api.worker('delivery-ack', receipt);
+      } catch (error) {
+        console.warn('Pengiriman Myoui akan dicoba ulang.', { status: error.status, name: error.name });
+      }
+    }
+    cursor = batch.nextCursor;
+  } while (cursor && !stopping);
+}
+
+async function pollDeliveries() {
   if (polling || stopping) return;
   polling = true;
   try {
@@ -63,23 +83,8 @@ async function sendDaily() {
       await api.worker('heartbeat', { phone: botPhone });
       lastHeartbeat = Date.now();
     }
-    let cursor = null;
-    do {
-      const batch = await api.worker('poll', { cursor });
-      for (const { id, lease, senderId } of batch.deliveries) {
-        try {
-          const receipt = { id, lease };
-          if (!sent.has(id)) {
-            const { accepted } = await api.worker('delivery-check', receipt);
-            if (!accepted || !await sendOnce(id, senderId, batch.text)) continue;
-          }
-          await api.worker('delivery-ack', receipt);
-        } catch (error) {
-          console.warn('Pengiriman harian akan dicoba ulang.', { status: error.status, name: error.name });
-        }
-      }
-      cursor = batch.nextCursor;
-    } while (cursor && !stopping);
+    await sendBatch('poll-stop-loss');
+    await sendBatch('poll');
   } catch (error) {
     console.warn('Antrean Scanner belum dapat dimuat.', { status: error.status, name: error.name });
   } finally {
@@ -111,8 +116,8 @@ client.on('ready', async () => {
     ledger = fs.openSync(ledgerPath, 'a+', 0o600);
     sent = new Set(fs.readFileSync(ledgerPath, 'utf8').split('\n').filter(Boolean));
     console.info('Konektor WhatsApp Myoui siap.');
-    pollTimer = setInterval(() => { void sendDaily(); }, 60_000);
-    void sendDaily();
+    pollTimer = setInterval(() => { void pollDeliveries(); }, 30_000);
+    void pollDeliveries();
   } catch (error) {
     console.error('Konektor Myoui gagal memuat status lokal.', { name: error.name, code: error.code });
     await shutdown(1);
@@ -130,10 +135,10 @@ client.on('message', async (message) => {
     if (scannerPairingCode.test(code)) {
       await api.worker('claim', { code, phone, senderId: message.from });
       await sendOnce(`pair:${id}`, message.from,
-        'WhatsApp terhubung ke SETicker. Aktifkan ringkasan harian dari menu WhatsApp Scanner. Kamu juga bisa langsung bertanya tentang hasil scan.');
+        'WhatsApp terhubung ke SETicker. Kamu bisa bertanya tentang saham, pantauan, dan posisi Jurnal. Buka Pengaturan SETicker untuk mengaktifkan ringkasan harian atau peringatan stop-loss.');
       return;
     }
-    const response = await api.worker('chat', { id, text: text.slice(0, 1200), phone, senderId: message.from }, 40_000);
+    const response = await api.worker('chat', { id, text: text.slice(0, 1200), phone, senderId: message.from }, 58_000);
     if (response.reply) await sendOnce(response.id, message.from, response.reply);
   } catch (error) {
     console.warn('Pesan Scanner belum diproses.', { status: error.status, name: error.name });

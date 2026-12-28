@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import useTranslation from '../useTranslation.js';
+import StockAssistantPanel from '../components/StockAssistantPanel.jsx';
+import { namedStock } from '../scannerDaily.js';
 import '../styles/scanner-whatsapp.css';
 
 export default function ScannerWhatsAppPage({ user }) {
@@ -15,10 +17,10 @@ export default function ScannerWhatsAppPage({ user }) {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
-  const request = useCallback(async (method = 'GET', { body, date } = {}) => {
+  const request = useCallback(async (method = 'GET', { body, date, assistant } = {}) => {
     const headers = { authorization: `Bearer ${await user.getIdToken()}` };
     if (body) headers['content-type'] = 'application/json';
-    const query = date ? `?${new URLSearchParams({ report: date })}` : '';
+    const query = date ? `?${new URLSearchParams({ report: date })}` : assistant ? '?assistant=1' : '';
     const response = await fetch(`/.netlify/functions/scanner-whatsapp${query}`, {
       method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
     });
@@ -88,11 +90,11 @@ export default function ScannerWhatsAppPage({ user }) {
       <section className="research-panel whatsapp-panel" aria-labelledby="whatsapp-title">
         <header className="whatsapp-panel-heading">
           <div>
-            <h1 id="whatsapp-title">{t(reportDate ? 'Laporan Scanner' : 'WhatsApp Scanner')}</h1>
+            <h1 id="whatsapp-title">{t(reportDate ? 'Laporan Scanner' : 'Pengaturan')}</h1>
             <p>{t(reportDate ? 'Semua bursa saham, timeframe harian.' : 'Hubungkan nomor ke Myoui untuk menerima hasil scan dan bertanya lewat WhatsApp.')}</p>
           </div>
           <Link className="text-button" to={reportDate ? '/whatsapp' : '/rekomendasi'}>
-            {t(reportDate ? 'Pengaturan WhatsApp Scanner' : 'Kembali ke Scanner')}
+            {t(reportDate ? 'Kembali ke pengaturan' : 'Kembali ke Scanner')}
           </Link>
         </header>
         {error && <p className="account-message account-message--error" role="alert">{t(error)}</p>}
@@ -144,6 +146,22 @@ export default function ScannerWhatsAppPage({ user }) {
                 {t('Kirim ringkasan harian')}
               </label>
             </div>}
+            {connected && <div className="whatsapp-section whatsapp-preferences">
+              <div>
+                <h2>{t('Pemberitahuan stop-loss')}</h2>
+                <p className="whatsapp-note">{t('Myoui memantau level SL posisi saham yang terbuka di Jurnal dan mengirim pesan saat kuotasi mencapai levelnya.')}</p>
+              </div>
+              <label className="whatsapp-toggle">
+                <input type="checkbox" checked={connection.stopLoss === true} disabled={busy} onChange={(event) => {
+                  const stopLoss = event.target.checked;
+                  void change(async () => {
+                    const data = await request('PATCH', { body: { stopLoss } });
+                    setConnection((current) => ({ ...current, ...data }));
+                  });
+                }} />
+                {t('Kirim peringatan stop-loss')}
+              </label>
+            </div>}
             <div className="whatsapp-actions whatsapp-report-actions">
               <Link className="text-button" to="/whatsapp?report=latest">{t('Lihat laporan terbaru')}</Link>
               {connected && chatLink && <a className="text-button" href={chatLink} target="_blank" rel="noopener noreferrer">{t('Tanya Myoui')}</a>}
@@ -151,6 +169,7 @@ export default function ScannerWhatsAppPage({ user }) {
           </>
         )}
       </section>
+      {!reportDate && <StockAssistantPanel ask={(body) => request('POST', { assistant: true, body })} />}
     </div>
   );
 }
@@ -168,7 +187,7 @@ function ScannerReport({ report, t }) {
             <p>{t('{0} diperiksa, {1} gagal dimuat', checked, failed)}{sessions.length ? ` · ${sessions.join(', ')}` : ''}</p>
             {rows.length > 0 && <ul className="whatsapp-tickers">
               {rows.map((row, index) => <li key={`${row.symbol}-${row.date}-${index}`}>
-                <Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{row.symbol}</Link>
+                <Link to={`/stock/${encodeURIComponent(row.symbol)}`}>{namedStock(row)}</Link>
                 <span>{[row.date, row.signal || row.direction, row.method].filter(Boolean).join(' · ')}</span>
               </li>)}
             </ul>}

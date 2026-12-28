@@ -47,15 +47,23 @@ function senderRefs(db, senderId, phone) {
 }
 
 export function linkState(data) {
-  if (!data?.senderId) return { connected: false, daily: false };
-  return { connected: true, daily: data.daily === true, phone: data.phone, linkedAt: data.linkedAt };
+  if (!data?.senderId) return { connected: false, daily: false, stopLoss: false };
+  return { connected: true, daily: data.daily === true, stopLoss: data.stopLoss === true, phone: data.phone, linkedAt: data.linkedAt };
 }
 
 export async function readLink(db, uid) {
-  const [link, bot] = await Promise.all([links(db).doc(digestId(uid)).get(), botSetup(db).get()]);
+  const ref = links(db).doc(digestId(uid));
+  const [link, bot] = await Promise.all([ref.get(), botSetup(db).get()]);
+  const data = link.data();
+  if (data?.senderId && !data.uid) {
+    await db.runTransaction(async (transaction) => {
+      const current = (await transaction.get(ref)).data();
+      if (current?.generation === data.generation && !current.uid) transaction.update(ref, { uid });
+    });
+  }
   const account = bot.data();
   return {
-    ...linkState(link.data()),
+    ...linkState(data),
     botPhone: account?.phone || null,
     botOnline: Boolean(account?.seenAt && account.seenAt > Date.now() - 10 * 60_000),
   };
@@ -76,7 +84,7 @@ export async function issueScannerCode(db, uid) {
     }
     if (data?.codeId) transaction.delete(codes(db).doc(data.codeId));
     transaction.create(codeRef, { linkId: linkRef.id, expiresAt });
-    transaction.set(linkRef, { codeId: codeRef.id, issuedAt: now });
+    transaction.set(linkRef, { uid, codeId: codeRef.id, issuedAt: now });
   });
   return { code, expiresAt };
 }
@@ -103,7 +111,9 @@ export async function claimScannerCode(db, { code, senderId, phone = null }) {
       throw new ScannerWhatsAppError(409, 'Nomor atau chat ini sudah terhubung ke akun SETicker lain.');
     }
     const generation = randomUUID();
-    transaction.set(linkRef, { senderId, phone, generation, linkedAt: now, daily: false, claimId: codeRef.id });
+    transaction.set(linkRef, {
+      uid: current.uid || null, senderId, phone, generation, linkedAt: now, daily: false, stopLoss: false, claimId: codeRef.id,
+    });
     refs.forEach((ref) => transaction.set(ref, { linkId: linkRef.id, generation }));
     transaction.update(codeRef, { generation });
     return { connected: true };
@@ -127,14 +137,17 @@ export async function disconnectScannerLink(db, uid) {
   return linkState();
 }
 
-export async function updateScannerDelivery(db, uid, daily) {
-  if (typeof daily !== 'boolean') throw new ScannerWhatsAppError(400, 'Pilih status ringkasan harian yang valid.');
+export async function updateScannerDelivery(db, uid, preferences) {
+  const fields = ['daily', 'stopLoss'];
+  const updates = Object.fromEntries(fields.filter((field) => typeof preferences?.[field] === 'boolean')
+    .map((field) => [field, preferences[field]]));
+  if (!Object.keys(updates).length) throw new ScannerWhatsAppError(400, 'Pilih status pemberitahuan yang valid.');
   const ref = links(db).doc(digestId(uid));
   return db.runTransaction(async (transaction) => {
     const current = (await transaction.get(ref)).data();
     if (!current?.senderId) throw new ScannerWhatsAppError(409, 'Hubungkan WhatsApp terlebih dahulu.');
-    transaction.update(ref, { daily });
-    return linkState({ ...current, daily });
+    transaction.update(ref, { ...updates, uid });
+    return linkState({ ...current, ...updates });
   });
 }
 

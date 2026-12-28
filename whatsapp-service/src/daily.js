@@ -26,15 +26,17 @@ function saveCheckpoint(state) {
 }
 
 async function runMode(state, mode) {
-  const previous = state.jobs[mode];
+  const collectStage2 = mode === 'scan';
+  const saved = state.jobs[mode];
+  const previous = collectStage2 && !saved?.collectStage2 ? null : saved;
   if (previous?.done) return previous.id;
   let current = previous;
   if (!current || current.deadline <= Date.now()) {
-    const job = await api.start(mode, dailyScannerRegion);
+    const job = await api.start(mode, dailyScannerRegion, collectStage2);
     if (typeof job.jobId !== 'string') throw new Error('Server tidak mengembalikan ID job.');
     const wait = Number(job.waitMs);
     const deadline = Date.now() + (wait > 0 ? Math.min(maxWaitMs, wait + 30_000) : maxWaitMs);
-    current = { id: job.jobId, deadline };
+    current = { id: job.jobId, deadline, collectStage2 };
     state.jobs[mode] = current;
     saveCheckpoint(state);
   }
@@ -67,12 +69,12 @@ try {
   const date = scannerDay();
   const report = await api.worker('report-state');
   if (report.date !== date) throw new Error('Tanggal WIB VPS berbeda dari server SETicker.');
-  if (report.published) {
+  if (report.published && report.upgraded && report.model) {
     console.info(`Laporan Scanner ${date} sudah tersedia.`);
   } else {
     const state = loadCheckpoint(date);
     const jobs = {};
-    for (const { mode } of dailyScannerModes) {
+    for (const { mode } of report.upgraded ? [] : dailyScannerModes) {
       try {
         jobs[mode] = await runMode(state, mode);
         console.info(`Scanner ${mode} selesai.`);
@@ -81,7 +83,8 @@ try {
       }
     }
     const result = await api.worker('publish', { date, jobs }, 55_000);
-    console.info('Laporan Scanner tersimpan.', { date, ai: result.ai, scans: result.scans });
+    console.info('Laporan Scanner tersimpan.', { date, model: result.model, stage2Count: result.stage2Count, scans: result.scans });
+    if (!result.model) process.exitCode = 1;
   }
 } catch (error) {
   console.error('Jadwal Scanner gagal.', error.message);

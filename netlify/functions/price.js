@@ -28,7 +28,7 @@ async function fetchChart(symbol, query, signal) {
   return { chart, ok: response.ok, notFound: response.status === 404 || chart?.error?.code === 'Not Found' };
 }
 
-function journalQuote(symbol, requestedDate, result, marketDate) {
+function journalQuote(symbol, requestedDate, result, marketDate, instrument = false) {
   const today = marketDate.format(Date.now());
   if (requestedDate && requestedDate > today) {
     return errorResponse('Tanggal masuk belum tiba di zona waktu bursa.', 400);
@@ -61,7 +61,8 @@ function journalQuote(symbol, requestedDate, result, marketDate) {
     return errorResponse(`Harga ${symbol}${detail} belum tersedia. Periksa tanggal perdagangan atau coba lagi.`, 404);
   }
 
-  return Response.json({ symbol, date, price, currency, timestamp }, { headers: { 'Cache-Control': 'no-store' } });
+  const name = [meta.longName, meta.shortName].find((value) => typeof value === 'string' && value.trim()) || null;
+  return Response.json({ symbol, date, price, currency, timestamp, ...(instrument && { name }) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
 export default async function price(request) {
@@ -161,7 +162,7 @@ export default async function price(request) {
       month: '2-digit',
       day: '2-digit',
     });
-    if (journal) return journalQuote(resolvedSymbol, requestedDate, result, marketDate);
+    if (journal) return journalQuote(resolvedSymbol, requestedDate, result, marketDate, params.get('instrument') === 'true');
 
     if (requestedDate && requestedDate >= marketDate.format(Date.now())) {
       return errorResponse(pastDateError, 400);

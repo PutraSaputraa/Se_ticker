@@ -49,6 +49,7 @@ export default async function breakoutScanBackground(request) {
   try {
     const result = await runScan(job.mode, job.region, job.language, {
       signal,
+      collectStage2: job.collectStage2 === true,
       onProgress: progress ? next => { progress = next; } : undefined,
     });
     outcome = { status: 'done', result };

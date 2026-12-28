@@ -1,4 +1,4 @@
-const defaultModel = 'agnes-2-5-flash:free';
+const defaultModel = 'kenari-free';
 const defaultFallback = 'kenari-free';
 
 function canRetry(status, code) {
@@ -8,12 +8,15 @@ function canRetry(status, code) {
 
 export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = fetch) {
   const key = process.env.KENARI_API_KEY?.trim();
-  if (!key) return null;
+  if (!key) {
+    console.warn('KENARI_API_KEY belum tersedia pada fungsi Myoui.');
+    return null;
+  }
   const models = [...new Set([
     process.env.KENARI_MODEL?.trim() || defaultModel,
     process.env.KENARI_FALLBACK_MODEL?.trim() || defaultFallback,
   ])];
-  const deadline = Date.now() + 22_000;
+  const deadline = Date.now() + 34_000;
 
   for (const [index, model] of models.entries()) {
     const remaining = deadline - Date.now();
@@ -29,7 +32,7 @@ export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = f
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        console.warn('Kenari Scanner HTTP', { model, status: response.status });
+        console.warn('Kenari Scanner HTTP', { model, status: response.status, code: data?.error?.code });
         if (canRetry(response.status, data?.error?.code || data?.error?.type)) continue;
         return null;
       }
@@ -37,9 +40,27 @@ export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = f
       if (choice?.finish_reason === 'content_filter') return null;
       const text = choice?.message?.content;
       if (choice?.finish_reason !== 'length' && typeof text === 'string' && text.trim()) return { text: text.trim(), model };
+      console.warn('Kenari Scanner belum memberi jawaban lengkap.', { model, finish: choice?.finish_reason });
     } catch (error) {
       console.warn('Koneksi Kenari Scanner gagal.', { model, name: error.name });
     }
   }
   return null;
+}
+
+export async function searchStockSources(query) {
+  const key = process.env.KENARI_API_KEY?.trim();
+  if (!key || !query) return [];
+  try {
+    const response = await fetch('https://kenari.id/v1/web/search', {
+      method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ query, max_results: 4 }), signal: AbortSignal.timeout(6_000),
+    });
+    if (!response.ok) return [];
+    const { results } = await response.json();
+    return (Array.isArray(results) ? results : []).filter(({ url }) => typeof url === 'string' && /^https?:\/\//i.test(url))
+      .slice(0, 4).map(({ title, url, content }) => ({ title: String(title || '').slice(0, 130), url, content: String(content || '').slice(0, 550) }));
+  } catch {
+    return [];
+  }
 }

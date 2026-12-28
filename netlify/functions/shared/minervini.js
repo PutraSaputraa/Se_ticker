@@ -141,7 +141,7 @@ export function evaluateTrendTemplate(sessions, index, rsRating = null, params =
     eligible: passed === rules.length,
     rules,
     values: {
-      close, ma50, ma150, ma200, high52, low52, aboveLow52Pct, belowHigh52Pct, rsRating,
+      close, ma50, ma150, ma200, ma200Prev, high52, low52, aboveLow52Pct, belowHigh52Pct, rsRating,
     },
   };
 }

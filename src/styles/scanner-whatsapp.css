@@ -30,4 +30,32 @@
 .whatsapp-tickers { list-style: none; display: grid; gap: .4rem; padding: 0; }
 .whatsapp-tickers li { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
 .whatsapp-tickers li span { color: var(--muted); font-size: .9rem; }
-.scanner-whatsapp-entry { justify-self: end; }
+.assistant-panel .whatsapp-panel-heading h2 { font-size: 1.35rem; }
+.assistant-turn { border-top: 1px solid var(--border); padding-top: .9rem; min-width: 0; }
+.assistant-turn h3 { font-size: 1rem; }
+.assistant-answer { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.assistant-compose { display: grid; gap: .65rem; border-top: 1px solid var(--border); padding-top: .8rem; }
+.assistant-compose label { font-weight: 600; }
+.assistant-compose textarea { background: var(--field); color: var(--text); border: 1px solid var(--field-border); border-radius: .45rem; padding: .65rem; font: inherit; resize: vertical; }
+.assistant-suggestions { display: flex; flex-wrap: wrap; gap: .45rem 1rem; }
+.assistant-stock-grid, .assistant-kpis { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); }
+.assistant-stock-card, .assistant-kpis > div { border: 1px solid var(--border); border-radius: .5rem; padding: .75rem; }
+.assistant-stock-card h3 { margin: 0 0 .35rem; }
+.assistant-rules { margin-top: .4rem; font-size: .88rem; }
+.assistant-rules summary, .assistant-watchlist summary { cursor: pointer; }
+.assistant-rules ul, .assistant-watchlist ul { display: grid; gap: .45rem; list-style: none; padding: 0; }
+.assistant-rules li { display: flex; align-items: flex-start; justify-content: space-between; gap: .55rem; }
+.assistant-rule { background: var(--surface-muted); color: var(--text); border: 1px solid var(--border); padding: .1rem .4rem; border-radius: .3rem; white-space: nowrap; }
+.assistant-rule--pass { border-color: var(--positive, #237b57); }
+.assistant-rule--fail { border-color: var(--negative, #ab3943); }
+.assistant-table-wrap { width: 100%; overflow-x: auto; }
+.assistant-table { border-collapse: collapse; min-width: 33rem; width: 100%; text-align: left; }
+.assistant-table :is(th, td) { border-bottom: 1px solid var(--border); padding: .65rem; vertical-align: top; }
+.assistant-kpis dt { color: var(--muted); }
+.assistant-kpis dd { margin: .25rem 0 0; font-size: 1.1rem; font-weight: 650; }
+.assistant-performance { display: grid; gap: .65rem; margin-inline: 0; }
+.assistant-performance-item { display: grid; grid-template-columns: minmax(8rem, 1.7fr) 1fr auto; align-items: center; gap: .55rem; font-size: .88rem; }
+.assistant-chart-bar { height: .55rem; border-radius: .25rem; background: var(--surface-muted); overflow: hidden; }
+.assistant-chart-bar i { display: block; height: 100%; background: var(--positive, #237b57); }
+.assistant-chart-bar .assistant-chart-loss { background: var(--negative, #ab3943); }
+.assistant-watchlist, .assistant-sources { margin-top: .8rem; }

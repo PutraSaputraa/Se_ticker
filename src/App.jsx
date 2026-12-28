@@ -223,7 +223,7 @@ function TopBar({ user, account }) {
                   disabled={signingOut} onClick={editUsername}>
                   <WorkspaceIcon name="edit" size={16} /> {t('Ubah username')}
                 </button>
-                <Link to="/whatsapp" className="text-button account-edit-username">{t('WhatsApp Scanner')}</Link>
+                <Link to="/whatsapp" className="text-button account-edit-username">{t('Pengaturan')}</Link>
                 {mobile && <div className="account-language">
                   <span>{t('Bahasa')}</span>
                   <LanguageSwitcher fullLabels />

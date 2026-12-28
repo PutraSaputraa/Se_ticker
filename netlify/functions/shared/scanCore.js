@@ -24,6 +24,7 @@ import { usScannerSymbols } from './scannerSymbols.js';
 import { fetchFundamentals } from './fundamentals.js';
 import { fetchGrowthInputs, fillSalesComparisons, growthValues } from './growth.js';
 import { screenerRow } from './screener.js';
+import { stockTrendSample } from './assistantStage2.js';
 
 const fetchConcurrency = 4;
 // A 1,000-ticker scope needs enough workers to fit inside the background job deadline.
@@ -134,7 +135,7 @@ const kenariHeaders = (apiKey) => ({
   'Content-Type': 'application/json',
 });
 
-async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, signal, includeIncompleteBars } = {}) {
+export async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, signal, includeIncompleteBars } = {}) {
   const query = new URLSearchParams({ range, interval });
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?${query}`;
 
@@ -178,6 +179,7 @@ async function fetchPriceSessions(symbol, range, { interval = '1d', cryptoDay, s
   return {
     symbol: typeof result.meta?.symbol === 'string' && result.meta.symbol.trim() ? result.meta.symbol : symbol,
     name: name ?? null,
+    sector: typeof result.meta?.sector === 'string' ? result.meta.sector : null,
     currency: typeof result.meta?.currency === 'string' ? result.meta.currency : null,
     marketDay: interval === '1d' && timeZone ? marketPeriod : null,
     sessions,
@@ -245,7 +247,7 @@ function closeAboveMovingAverages(sessions, index) {
   });
 }
 
-async function scanRegion({ region, name, symbols, currency, concurrency, filterBySma }, mode, signal, recordTicker) {
+async function scanRegion({ region, name, symbols, currency, concurrency, filterBySma }, mode, signal, recordTicker, collectStage2) {
   const scanTime = Date.now();
   const cryptoDay = region === 'crypto' ? new Date(scanTime).toISOString().slice(0, 10) : null;
   const priceScan = priceScans.get(mode);
@@ -254,11 +256,12 @@ async function scanRegion({ region, name, symbols, currency, concurrency, filter
   const wedgeHours = priceScan?.hours;
   const checkClose = filterBySma ? closeAboveMovingAverages : undefined;
   const needsPriceHistory = mode !== 'growth' || filterBySma;
-  const range = (filterBySma ? priceScan?.usRange : undefined) ?? priceScan?.range
+  const range = (collectStage2 ? '2y' : (filterBySma ? priceScan?.usRange : undefined)) ?? priceScan?.range
     ?? (mode === 'screener' || mode === 'growth' ? '1y' : '9mo');
   let cursor = 0;
   const referenceSessions = new Set();
   const picks = [];
+  const stockTrends = [];
 
   async function scanTicker(symbol) {
     let evaluated;
@@ -356,6 +359,10 @@ async function scanRegion({ region, name, symbols, currency, concurrency, filter
       return true;
     }
 
+    if (collectStage2) {
+      const trend = stockTrendSample({ ...evaluated, currency: evaluated.currency ?? currency });
+      if (trend) stockTrends.push(trend);
+    }
     const analysis = analyzeBaseBreakout(sessions, index);
     if (analysis.qualifies) picks.push({ ...toPick(evaluated, analysis), region, universe: name });
     return !analysis.reason;
@@ -380,10 +387,10 @@ async function scanRegion({ region, name, symbols, currency, concurrency, filter
   await Promise.all(Array.from({ length: Math.min(concurrency, symbols.length) }, worker));
   signal?.throwIfAborted();
   if (mode === 'growth') await fillSalesComparisons(picks);
-  return { picks, universeName: name, referenceSessions };
+  return { picks, universeName: name, referenceSessions, stockTrends };
 }
 
-async function scanMath(scopes, mode, { signal, onProgress }) {
+async function scanMath(scopes, mode, { signal, onProgress, collectStage2 }) {
   const total = scopeSize(scopes);
   let processed = 0;
   let checked = 0;
@@ -396,7 +403,7 @@ async function scanMath(scopes, mode, { signal, onProgress }) {
   const results = [];
   for (const scope of scopes) {
     // eslint-disable-next-line no-await-in-loop
-    results.push(await scanRegion(scope, mode, signal, recordTicker));
+    results.push(await scanRegion(scope, mode, signal, recordTicker, collectStage2));
   }
   const rows = results.flatMap(result => result.picks);
   const universeName = scopes.length === 1 ? results[0].universeName : `${scopes.length} bursa`;
@@ -412,7 +419,7 @@ async function scanMath(scopes, mode, { signal, onProgress }) {
   const picks = mode === 'screener' || mode === 'growth'
     ? rows.sort((a, b) => a.symbol.localeCompare(b.symbol))
     : rows.sort((a, b) => (b.volumeRatio ?? 0) - (a.volumeRatio ?? 0)).slice(0, maxScanResults);
-  return { picks, ...counts, universeName };
+  return { picks, ...counts, universeName, stockTrends: results.flatMap((result) => result.stockTrends) };
 }
 
 function fmt(price, currency) {
@@ -574,7 +581,7 @@ async function runResearch(apiKey, regions, language, scanSignal) {
 }
 
 // Menjalankan scan/riset penuh dan mengembalikan objek hasil (tanpa Response).
-export async function runScan(mode, regionParam, requestedLanguage = 'id', { signal, onProgress } = {}) {
+export async function runScan(mode, regionParam, requestedLanguage = 'id', { signal, onProgress, collectStage2 = false } = {}) {
   signal?.throwIfAborted();
   const invalidRegion = scanRegionError(mode, regionParam);
   if (invalidRegion) throw new Error(invalidRegion);
@@ -601,7 +608,7 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
   }
 
   const scopes = scanScopes(regionParam, mode);
-  const { picks, scanned, universeName, checked, failed, referenceSessions } = await scanMath(scopes, mode, { signal, onProgress });
+  const { picks, scanned, universeName, checked, failed, referenceSessions, stockTrends } = await scanMath(scopes, mode, { signal, onProgress, collectStage2 });
   signal?.throwIfAborted();
   const priceScan = priceScans.get(mode);
   if (priceScan?.pattern === 'falling-wedge') {
@@ -632,7 +639,7 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
   const referenceDate = picks[0]?.date ?? new Date().toISOString().slice(0, 10);
 
   let ai = { summary: '', notes: [], configured: Boolean(apiKey) };
-  if (picks.length > 0) {
+  if (picks.length > 0 && !collectStage2) {
     ai = { ...ai, ...(await summarizeMath(apiKey, picks, referenceDate, language, signal)) };
     signal?.throwIfAborted();
   }
@@ -653,6 +660,7 @@ export async function runScan(mode, regionParam, requestedLanguage = 'id', { sig
     checked,
     failed,
     results,
+    ...(collectStage2 && { stockTrends }),
     ai: {
       summary: ai.summary ?? '',
       configured: ai.configured,
