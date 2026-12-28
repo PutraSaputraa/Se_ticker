@@ -16,12 +16,61 @@ import { addTrade, closeTrade, positionPnlUsd } from '../src/journal.js';
 import { journalSetupsCollection } from '../src/journalSetups.js';
 import { closeWalletPosition, openWalletPosition, recordWalletCash, summarizeWallet } from '../src/wallet.js';
 import { addSymbol, removeSymbol, setPriceToWatch, setWatchlistCategories } from '../src/watchlist.js';
+import { scannerDay } from '../src/scannerDaily.js';
+import { readStage2Day, stockTrendSample, storeStage2Day } from '../netlify/functions/shared/assistantStage2.js';
+import { issueScannerCode, claimScannerCode, updateScannerDelivery } from '../netlify/functions/shared/scannerWhatsAppLinks.js';
+import { getScannerReport } from '../netlify/functions/shared/scannerWhatsAppReports.js';
+import { monitorScannerStopLosses } from '../netlify/functions/shared/scannerStopLoss.js';
+import { checkScannerDelivery, scannerChatReply, scannerStopDeliveryBatch } from '../netlify/functions/shared/scannerWhatsAppDelivery.js';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST) {
   throw new Error('Jalankan pengujian melalui Firebase Emulator Suite. Lihat README.');
 }
 
 const clients = [];
+
+test('Myoui memuat laporan lama dan menyimpan stop-loss bernama emiten satu kali', async () => {
+  const db = new Firestore({ projectId: 'demo-seticker' });
+  const now = Date.now();
+  const date = scannerDay(now);
+  const testUid = `myoui-${crypto.randomUUID()}`;
+  const phone = '15550101001';
+  const senderId = `${phone}@c.us`;
+  const symbol = '002352.SZ';
+  const name = 'S.F. Holding Co., Ltd.';
+  const quote = { symbol, name, price: 90, currency: 'CNY', date, timestamp: Math.floor(now / 1000) };
+  const trade = { id: 'myoui-test-position', pair: symbol, side: 'long', status: 'open', entryPrice: 110,
+    stopLoss: 95, quoteCurrency: quote.currency, date, positionUsd: 200 };
+  try {
+    await db.doc(`scannerWhatsAppReports/${date}`).set({ date, scans: [] });
+    assert.equal((await getScannerReport(db)).date, date);
+    const sessions = Array.from({ length: 260 }, (_, index) => ({
+      date: scannerDay(now - (259 - index) * 86_400_000), close: 80 + index, high: 81 + index, low: 79 + index,
+    }));
+    const sample = stockTrendSample({ ...quote, sessions, index: sessions.length - 1 });
+    assert.equal(await storeStage2Day(db, date, [sample]), 1);
+    assert.equal((await readStage2Day(db)).rows[0].name, name);
+    const { code } = await issueScannerCode(db, testUid);
+    assert.deepEqual(await claimScannerCode(db, { code, senderId, phone }), { connected: true });
+    await db.doc(`users/${testUid}`).set({ journal: [trade] });
+    assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
+    assert.equal((await updateScannerDelivery(db, testUid, { stopLoss: true })).stopLoss, true);
+    assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 1);
+    assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
+    const page = await scannerStopDeliveryBatch(db, null);
+    assert.equal(page.deliveries.length, 1);
+    const { id, lease, text } = page.deliveries[0];
+    assert.match(text, /002352\.SZ \(S\.F\. Holding Co\., Ltd\.\)/);
+    assert.deepEqual(await checkScannerDelivery(db, { id, lease }), { accepted: true });
+    assert.deepEqual(await checkScannerDelivery(db, { id, lease }, true), { accepted: true });
+    assert.equal((await scannerStopDeliveryBatch(db, null)).deliveries.length, 0);
+    assert.match((await scannerChatReply(db, { id: `myoui-stop-${testUid}`, senderId, phone, text: 'STOP SL' })).reply, /stop-loss dihentikan/);
+    await db.doc(`users/${testUid}`).set({ journal: [{ ...trade, id: 'another-position' }] });
+    assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
+  } finally {
+    await db.terminate();
+  }
+}, { timeout: 30_000 });
 const password = 'Local-test-8675309!';
 const email = `ticker-${crypto.randomUUID()}@example.test`;
 let owner;

@@ -3,6 +3,7 @@ import { scanJobs } from './scanJobs.js';
 import { scannerCompletion } from './scannerKenari.js';
 import { ScannerWhatsAppError } from './scannerWhatsAppLinks.js';
 import { storeStage2Day } from './assistantStage2.js';
+import { assistantLatestRef, latestAssistantDay } from './assistantLatest.js';
 
 const jobIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const symbolPattern = /^[\^A-Z0-9][A-Z0-9.=_-]{0,31}$/;
@@ -88,8 +89,7 @@ export async function getScannerReport(db, date = null) {
     if (typeof date !== 'string' || !scannerReportDate.test(date)) throw new ScannerWhatsAppError(400, 'Tanggal laporan tidak valid.');
     return (await reports(db).doc(date).get()).data() || null;
   }
-  const latest = await reports(db).orderBy('__name__', 'desc').limit(1).get();
-  return latest.docs[0]?.data() || null;
+  return (await latestAssistantDay(db, 'report', reports(db)))?.data() || null;
 }
 
 export async function publishScannerReport(db, date, jobIds) {
@@ -123,13 +123,17 @@ export async function publishScannerReport(db, date, jobIds) {
     }) },
   ], 1000);
   const toSave = { ...report, summary: summary?.text.slice(0, 2700) || null, aiModel: summary?.model || null };
+  const latestRef = assistantLatestRef(db, 'report');
   await db.runTransaction(async (transaction) => {
-    const current = (await transaction.get(ref)).data();
+    const [currentReport, latestReport] = await transaction.getAll(ref, latestRef);
+    const current = currentReport.data();
+    const latest = latestReport.data()?.date;
     if (current?.aiModel && !toSave.aiModel) {
       toSave.aiModel = current.aiModel;
       toSave.summary = current.summary;
     }
     transaction.set(ref, toSave);
+    if (!latest || date >= latest) transaction.set(latestRef, { date });
   });
   return { date, published: true, ai: Boolean(toSave.summary), model: toSave.aiModel, stage2Count, scans: scans.map(({ mode, status }) => ({ mode, status })) };
 }

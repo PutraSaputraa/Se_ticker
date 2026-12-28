@@ -1,5 +1,6 @@
 import { getTrendRuleStatus } from '../../../src/stage2Score.js';
 import { evaluateTrendTemplate, minerviniDefaults } from './minervini.js';
+import { assistantLatestRef, latestAssistantDay } from './assistantLatest.js';
 
 const { slowRiseDays, minAboveLow52Pct, maxBelowHigh52Pct, rsMinRating } = minerviniDefaults;
 export const stage2Labels = [
@@ -73,23 +74,25 @@ const trendDays = (db) => db.collection('scannerStockTrendDays');
 
 export async function storeStage2Day(db, date, rawRows) {
   if (!rawRows?.length) return 0;
-  const batches = db.batch();
   const ref = trendDays(db).doc(date);
+  const latestRef = assistantLatestRef(db, 'stage2');
   const benchmark = stage2Benchmarks(rawRows);
   const rows = rawRows.map((row) => scoreStage2(row, benchmark));
   const chunkSize = 200;
   const chunks = Math.ceil(rows.length / chunkSize);
-  for (let index = 0; index < chunks; index++) {
-    batches.set(ref.collection('parts').doc(String(index)), { rows: rows.slice(index * chunkSize, (index + 1) * chunkSize) });
-  }
-  batches.set(ref, { date, chunks, size: rows.length, benchmark });
-  await batches.commit();
+  await db.runTransaction(async (transaction) => {
+    const latest = (await transaction.get(latestRef)).data()?.date;
+    for (let index = 0; index < chunks; index++) {
+      transaction.set(ref.collection('parts').doc(String(index)), { rows: rows.slice(index * chunkSize, (index + 1) * chunkSize) });
+    }
+    transaction.set(ref, { date, chunks, size: rows.length, benchmark });
+    if (!latest || date >= latest) transaction.set(latestRef, { date });
+  });
   return rows.length;
 }
 
 export async function readStage2Day(db) {
-  const latest = await trendDays(db).orderBy('__name__', 'desc').limit(1).get();
-  const day = latest.docs[0];
+  const day = await latestAssistantDay(db, 'stage2', trendDays(db));
   if (!day) return { date: null, rows: [], benchmark: { current: [], previous: [] } };
   const { date, chunks, benchmark } = day.data();
   const pieces = await db.getAll(...Array.from({ length: chunks }, (_, index) => day.ref.collection('parts').doc(String(index))));
