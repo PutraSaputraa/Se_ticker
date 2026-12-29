@@ -1,5 +1,6 @@
 import { runScan } from './shared/scanCore.js';
 import { scanJobs, scanJobDurationMs, scanTimeoutMessage } from './shared/scanJobs.js';
+import { rememberAssistantScan } from './shared/assistantScanner.js';
 
 const progressIntervalMs = 2_000;
 
@@ -75,7 +76,12 @@ export default async function breakoutScanBackground(request) {
     const finalOutcome = status === 'stopping' ? { status: 'cancelled' } : outcome;
     const finished = { ...current.data, ...finalOutcome, progress, finishedAt: Date.now() };
     const { modified: saved } = await store.setJSON(jobId, finished, { onlyIfMatch: current.etag });
-    if (saved) return;
+    if (saved) {
+      await rememberAssistantScan(store, finished).catch((error) => {
+        console.warn('Gagal menyimpan indeks hasil Scanner Myoui.', { name: error.name });
+      });
+      return;
+    }
   }
 }
 

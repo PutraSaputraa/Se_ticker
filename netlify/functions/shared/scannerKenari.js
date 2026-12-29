@@ -6,7 +6,7 @@ function canRetry(status, code) {
     || (status === 400 && code === 'model_not_found') || (status === 403 && code === 'subscribers_only');
 }
 
-export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = fetch) {
+export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = fetch, timeoutMs = 34_000) {
   const key = process.env.KENARI_API_KEY?.trim();
   if (!key) {
     console.warn('KENARI_API_KEY belum tersedia pada fungsi Myoui.');
@@ -16,7 +16,7 @@ export async function scannerCompletion(messages, maxTokens = 650, fetchImpl = f
     process.env.KENARI_MODEL?.trim() || defaultModel,
     process.env.KENARI_FALLBACK_MODEL?.trim() || defaultFallback,
   ])];
-  const deadline = Date.now() + 34_000;
+  const deadline = Date.now() + timeoutMs;
 
   for (const [index, model] of models.entries()) {
     const remaining = deadline - Date.now();

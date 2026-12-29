@@ -181,6 +181,8 @@ export async function fetchPriceSessions(symbol, range, { interval = '1d', crypt
     name: name ?? null,
     sector: typeof result.meta?.sector === 'string' ? result.meta.sector : null,
     currency: typeof result.meta?.currency === 'string' ? result.meta.currency : null,
+    marketState: typeof result.meta?.marketState === 'string' ? result.meta.marketState : null,
+    quoteDelayMinutes: Number.isFinite(result.meta?.exchangeDataDelayedBy) ? result.meta.exchangeDataDelayedBy : null,
     marketDay: interval === '1d' && timeZone ? marketPeriod : null,
     sessions,
     index,

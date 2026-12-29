@@ -18,7 +18,8 @@ import { closeWalletPosition, openWalletPosition, recordWalletCash, summarizeWal
 import { addSymbol, removeSymbol, setPriceToWatch, setWatchlistCategories } from '../src/watchlist.js';
 import { scannerDay } from '../src/scannerDaily.js';
 import { readStage2Day, stockTrendSample, storeStage2Day } from '../netlify/functions/shared/assistantStage2.js';
-import { issueScannerCode, claimScannerCode, updateScannerDelivery } from '../netlify/functions/shared/scannerWhatsAppLinks.js';
+import { issueScannerCode, claimScannerCode, links, updateScannerDelivery } from '../netlify/functions/shared/scannerWhatsAppLinks.js';
+import { assistantConversationRef, assistantMemory } from '../netlify/functions/shared/assistantConversation.js';
 import { getScannerReport } from '../netlify/functions/shared/scannerWhatsAppReports.js';
 import { monitorScannerStopLosses } from '../netlify/functions/shared/scannerStopLoss.js';
 import { checkScannerDelivery, scannerChatReply, scannerStopDeliveryBatch } from '../netlify/functions/shared/scannerWhatsAppDelivery.js';
@@ -52,7 +53,16 @@ test('Myoui memuat laporan lama dan menyimpan stop-loss bernama emiten satu kali
     assert.equal((await readStage2Day(db)).rows[0].name, name);
     const { code } = await issueScannerCode(db, testUid);
     assert.deepEqual(await claimScannerCode(db, { code, senderId, phone }), { connected: true });
-    await db.doc(`users/${testUid}`).set({ journal: [trade] });
+    await db.doc(`users/${testUid}`).set({ journal: [trade], history: [symbol] });
+    const request = { id: `myoui-chat-${testUid}`, senderId, phone, text: 'Saham apa yang terakhir aku cari?' };
+    const chat = await scannerChatReply(db, request);
+    assert.match(chat.reply, /002352\.SZ/);
+    assert.deepEqual(await scannerChatReply(db, request), chat);
+    const [linked] = (await links(db).where('uid', '==', testUid).get()).docs;
+    const conversation = await assistantConversationRef(db, testUid, 'whatsapp', linked.data().generation).get();
+    assert.equal(assistantMemory(conversation)?.view, 'dashboard');
+    await updateScannerDelivery(db, testUid, { daily: true });
+    assert.match((await scannerChatReply(db, { ...request, id: `myoui-stop-daily-${testUid}`, text: 'STOP' })).reply, /Ringkasan harian dihentikan/);
     assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
     assert.equal((await updateScannerDelivery(db, testUid, { stopLoss: true })).stopLoss, true);
     assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 1);
@@ -65,6 +75,8 @@ test('Myoui memuat laporan lama dan menyimpan stop-loss bernama emiten satu kali
     assert.deepEqual(await checkScannerDelivery(db, { id, lease }, true), { accepted: true });
     assert.equal((await scannerStopDeliveryBatch(db, null)).deliveries.length, 0);
     assert.match((await scannerChatReply(db, { id: `myoui-stop-${testUid}`, senderId, phone, text: 'STOP SL' })).reply, /stop-loss dihentikan/);
+    assert.equal((await linked.ref.get()).data().daily, false);
+    assert.equal((await linked.ref.get()).data().stopLoss, false);
     await db.doc(`users/${testUid}`).set({ journal: [{ ...trade, id: 'another-position' }] });
     assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
   } finally {

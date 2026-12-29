@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { namedStock, scannerDay } from '../../../src/scannerDaily.js';
+import { scannerDay } from '../../../src/scannerDaily.js';
 import {
   digestId, documentIdPattern, linkedSender, links, ScannerWhatsAppError,
 } from './scannerWhatsAppLinks.js';
 import { formatDailyWhatsApp, getScannerReport } from './scannerWhatsAppReports.js';
 import { answerStockQuestion } from './scannerStockAssistant.js';
+import { assistantConversationRef, assistantMemory, saveAssistantMemory } from './assistantConversation.js';
 import { openStockStops, scannerDeliveries } from './scannerStopLoss.js';
 
 const deliveryLeaseMs = 4 * 60_000;
@@ -119,28 +120,26 @@ export async function scannerChatReply(db, { id, senderId, phone, text }) {
       return { reply };
     }
     if (linked.link.nextQuestionAt > now) return null;
+    const conversation = linked.link.uid ? assistantConversationRef(db, linked.link.uid, 'whatsapp', linked.link.generation) : null;
+    const conversationMemory = conversation ? assistantMemory(await transaction.get(conversation), now) : null;
     transaction.update(linked.ref, { nextQuestionAt: now + 5_000 });
     transaction.set(message, { generation: linked.link.generation, lease, leaseUntil: now + 60_000, createdAt: now });
     return {
-      generation: linked.link.generation, account: linked.ref, uid: linked.link.uid,
+      generation: linked.link.generation, account: linked.ref, uid: linked.link.uid, conversation, previous: conversationMemory,
       focus: linked.link.focusAt > now - 30 * 60_000 ? linked.link.focus : [],
     };
   });
   if (!state || state.reply) return { reply: state?.reply ?? null, id: message.id };
 
-  const report = await getScannerReport(db);
-  const response = await answerStockQuestion(db, { uid: state.uid, question, focus: state.focus, report });
-  const focus = response.context.stocks.slice(0, 6).map(({ symbol }) => symbol);
   const origin = process.env.URL || 'https://seticker.netlify.app';
-  const links = response.context.stocks.slice(0, 3).map((stock) =>
-    `${namedStock(stock)} ${new URL(`/stock/${encodeURIComponent(stock.symbol)}`, origin).href}`);
-  const answer = [response.answer, links.join('\n')].filter(Boolean).join('\n\n');
+  const response = await answerStockQuestion(db, { uid: state.uid, question, previous: state.previous, focus: state.focus, origin });
   const reply = await db.runTransaction(async (transaction) => {
-    const [account, previous] = await transaction.getAll(state.account, message);
+    const refs = state.conversation ? [state.account, message, state.conversation] : [state.account, message];
+    const [account, previous, session] = await transaction.getAll(...refs);
     if (account.data()?.generation !== state.generation || previous.data()?.lease !== lease) return null;
-    transaction.update(message, { reply: answer, leaseUntil: 0 });
-    if (focus.length) transaction.update(state.account, { focus, focusAt: Date.now() });
-    return answer;
+    transaction.update(message, { reply: response.answer, leaseUntil: 0 });
+    if (state.conversation) saveAssistantMemory(transaction, state.conversation, session, response.memory, now);
+    return response.answer;
   });
   return { reply, id: message.id };
 }

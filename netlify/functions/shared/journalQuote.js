@@ -1,9 +1,9 @@
 import price from '../price.js';
 
-export async function latestJournalQuote(symbol, date) {
+export async function latestJournalQuote(symbol, date, signal) {
   const params = new URLSearchParams({ mode: 'journal', symbol, instrument: 'true' });
   if (date) params.set('date', date);
-  const response = await price(new Request(`https://localhost/price?${params}`));
+  const response = await price(new Request(`https://localhost/price?${params}`, { signal }));
   return response.ok ? response.json() : null;
 }
 

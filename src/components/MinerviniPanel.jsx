@@ -3,6 +3,7 @@ import useTranslation from '../useTranslation.js';
 import { useState } from 'react';
 import { formatPct, formatPrice } from '../format.js';
 import { getStage2Score, getTrendRuleStatus, trendRuleFields, trendRuleStatusLabels } from '../stage2Score.js';
+import { sizeByRisk } from '../shareRisk.js';
 
 const statusMeta = {
   NOT_ELIGIBLE: { label: 'Belum memenuhi syarat', className: 'status--wait' },
@@ -143,10 +144,7 @@ function RiskCalculator({ entry, stop, currency }) {
   const equity = Number(equityInput.replace(/[^\d]/g, '')) || 0;
   const riskPct = Number(riskPctInput.replace(',', '.')) || 0;
   const riskPerShare = Number.isFinite(entry) && Number.isFinite(stop) ? entry - stop : 0;
-  const riskCapital = equity * (riskPct / 100);
-  const shares = riskPerShare > 0 ? Math.floor(riskCapital / riskPerShare) : 0;
-  const lots = Math.floor(shares / 100);
-  const positionValue = lots * 100 * (Number.isFinite(entry) ? entry : 0);
+  const { lots, value: positionValue } = sizeByRisk({ capital: equity, riskPct, entry, stop }) ?? { lots: 0, value: 0 };
   const allocation = equity > 0 ? (positionValue / equity) * 100 : 0;
   const stopDistance = Number.isFinite(entry) && entry > 0 ? (riskPerShare / entry) * 100 : 0;
 

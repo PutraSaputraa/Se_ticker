@@ -115,7 +115,7 @@ export default async function price(request) {
   const query = new URLSearchParams({ ...period, interval: journal ? '1d' : chartConfig.interval });
 
   try {
-    const signal = AbortSignal.timeout(8_000);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8_000)]);
     let resolvedSymbol = symbol;
     let lookup = await fetchChart(symbol, query, signal);
     if (fallback && lookup.notFound) {

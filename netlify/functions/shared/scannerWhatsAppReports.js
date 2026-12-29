@@ -33,9 +33,15 @@ function stockRow(row) {
 }
 
 export function scannerSnapshot({ mode, label }, job, date) {
+  if (job?.region !== dailyScannerRegion || !Number.isFinite(job?.createdAt) || scannerDay(job.createdAt) !== date) {
+    return { mode, label, status: 'failed', total: null, rows: [] };
+  }
+  return savedScannerSnapshot({ mode, label }, job);
+}
+
+export function savedScannerSnapshot({ mode, label }, job) {
   const result = job?.result;
-  if (job?.status !== 'done' || job.mode !== mode || job.region !== dailyScannerRegion
-    || !Number.isFinite(job.createdAt) || scannerDay(job.createdAt) !== date
+  if (job?.status !== 'done' || job.mode !== mode
     || result?.mode !== mode || !Array.isArray(result.results) || !(result.checked > 0)) {
     return { mode, label, status: 'failed', total: null, rows: [] };
   }
@@ -43,6 +49,7 @@ export function scannerSnapshot({ mode, label }, job, date) {
   const sessions = Array.isArray(result.referenceSessions) ? result.referenceSessions : [result.date];
   return {
     mode, label, status: result.failed > 0 ? 'partial' : 'done', total: result.results.length,
+    ...(result.timeframe && { timeframe: result.timeframe }),
     checked: result.checked, failed: result.failed || 0,
     sessions: sessions.filter((entry) => typeof entry === 'string' && scannerReportDate.test(entry)).slice(-10),
     rows: rows.slice(0, 1200),

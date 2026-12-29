@@ -4,6 +4,7 @@ import {
   botSetup, claimScannerCode, phonePattern, scannerWhatsAppFailure, scannerWhatsAppResponse, validConnectorSecret,
 } from './shared/scannerWhatsAppLinks.js';
 import { getScannerReport, publishScannerReport, scannerReportVersion } from './shared/scannerWhatsAppReports.js';
+import { noteDailyScannerStarted } from './shared/assistantScanner.js';
 import { checkScannerDelivery, scannerChatReply, scannerDeliveryBatch, scannerStopDeliveryBatch } from './shared/scannerWhatsAppDelivery.js';
 
 export default async function scannerWhatsAppWorker(request) {
@@ -27,6 +28,7 @@ export default async function scannerWhatsAppWorker(request) {
       case 'report-state': {
         const date = scannerDay();
         const report = await getScannerReport(db, date);
+        if (!report) await noteDailyScannerStarted(db, date).catch(() => {});
         return scannerWhatsAppResponse({
           date, published: Boolean(report), model: report?.aiModel || null,
           upgraded: report?.version === scannerReportVersion && report?.stage2Count > 0,

@@ -246,15 +246,17 @@ export default function ScannerWhatsAppPage({ user }) {
           <Link className="scan-button" to="/whatsapp?report=latest">
             <WorkspaceIcon name="report" size={17} />{t('Lihat laporan terbaru')}
           </Link>
-          <a className="journal-secondary-button" href={connected && chatLink ? chatLink : '#myoui-assistant'}
-            target={connected && chatLink ? '_blank' : undefined} rel={connected && chatLink ? 'noopener noreferrer' : undefined}>
-            <WorkspaceIcon name="message" size={17} />{t('Tanya Myoui')}
+          <a className="journal-secondary-button" href="#myoui-assistant">
+            <WorkspaceIcon name="message" size={17} />{t('Tanya Myoui di web')}
           </a>
+          {connected && chatLink && <a className="journal-secondary-button" href={chatLink} target="_blank" rel="noopener noreferrer">
+            <WorkspaceIcon name="whatsapp" size={17} />{t('Buka chat Myoui')}
+          </a>}
         </div>
       </section>
 
       <div id="myoui-assistant" className="whatsapp-assistant-anchor" tabIndex={-1}>
-        <StockAssistantPanel ask={(body) => request('POST', { assistant: true, body })} />
+        <StockAssistantPanel key={user.uid} uid={user.uid} ask={(body) => request('POST', { assistant: true, body })} />
       </div>
 
       {disconnectOpen && <JournalDialog title={t('Putuskan WhatsApp?')} variant="sheet" busy={busy === 'disconnect'}

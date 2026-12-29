@@ -6,20 +6,30 @@ import {
 } from './shared/scannerWhatsAppLinks.js';
 import { getScannerReport } from './shared/scannerWhatsAppReports.js';
 import { answerStockQuestion } from './shared/scannerStockAssistant.js';
+import { assistantConversationRef, assistantMemory, saveAssistantMemory } from './shared/assistantConversation.js';
 
 async function assistantReply(db, uid, request) {
   const body = await request.json().catch(() => null);
   const question = typeof body?.question === 'string' ? body.question.trim() : '';
   if (!question || question.length > 1200) throw new ScannerWhatsAppError(400, 'Masukkan pertanyaan hingga 1.200 karakter.');
   const ref = db.collection('scannerStockChatRate').doc(digestId(uid));
-  await db.runTransaction(async (transaction) => {
-    const data = (await transaction.get(ref)).data();
-    const now = Date.now();
-    if (data?.nextAt > now) throw new ScannerWhatsAppError(429, 'Tunggu beberapa detik sebelum bertanya lagi.');
-    transaction.set(ref, { nextAt: now + 5_000 });
+  const conversation = assistantConversationRef(db, uid, 'web', body.session);
+  const { previous, startedAt } = await db.runTransaction(async (transaction) => {
+    const [rate, session] = await transaction.getAll(ref, conversation);
+    const startedAt = Date.now();
+    if (rate.data()?.nextAt > startedAt) throw new ScannerWhatsAppError(429, 'Tunggu beberapa detik sebelum bertanya lagi.');
+    transaction.set(ref, { nextAt: startedAt + 5_000 });
+    return { previous: assistantMemory(session, startedAt), startedAt };
   });
-  const report = await getScannerReport(db);
-  return answerStockQuestion(db, { uid, question, focus: body.focus, report });
+  const language = ['id', 'en'].includes(body.language) ? body.language : undefined;
+  const { memory, ...response } = await answerStockQuestion(db, {
+    uid, question, previous, focus: body.focus, language, origin: new URL(request.url).origin,
+  });
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(conversation);
+    saveAssistantMemory(transaction, conversation, snapshot, memory, startedAt);
+  });
+  return response;
 }
 
 export default async function scannerWhatsApp(request) {

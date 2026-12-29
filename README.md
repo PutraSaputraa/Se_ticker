@@ -73,7 +73,9 @@ Pengujian mencakup isolasi akun, penolakan akses tamu, validasi dokumen dan lamp
 
 Pengguna yang sudah masuk membuka **Profil > Pengaturan**, membuat kode `ST-…`, lalu mengirim kodenya ke nomor Myoui. Kode berlaku 10 menit. Setelah terhubung, pengguna bisa mengaktifkan ringkasan harian dan peringatan stop-loss secara terpisah. Balas `STOP` untuk menghentikan ringkasan atau `STOP SL` untuk menghentikan peringatan stop-loss.
 
-Timer `myoui-scanner-daily.timer` memulai lima mode Scanner untuk semua bursa saham pada 07.30 WIB. Scan matematis juga menyimpan data Stage 2 untuk Myoui. Kenari menggunakan `KENARI_API_KEY` milik SETicker dan model `kenari-free`, dengan opsi `KENARI_MODEL` atau `KENARI_FALLBACK_MODEL`. Myoui tersedia di Pengaturan dan WhatsApp. Pertanyaan tentang pantauan atau portofolio memakai data akun yang terhubung. Nilai portofolio mengikuti posisi terbuka di Jurnal dan mata uang pencatatan USD.
+Timer `myoui-scanner-daily.timer` memulai lima mode Scanner untuk semua bursa saham pada 07.30 WIB. Scan matematis juga menyimpan data Stage 2 untuk Myoui. Kenari menggunakan `KENARI_API_KEY` milik SETicker dan model `kenari-free`, dengan opsi `KENARI_MODEL` atau `KENARI_FALLBACK_MODEL`.
+
+Myoui tersedia di Pengaturan dan WhatsApp. Kedua kanal memakai analisis yang sama untuk Dashboard, detail saham, Pantauan, Scanner, Trade Setup, Wallet, posisi aktif, dan riwayat trading. Myoui memakai ringkasan konteks per sesi dan akun untuk pertanyaan lanjutan dalam 24 jam sejak balasan terakhir. Tombol **Percakapan baru** memulai sesi web tersendiri. Nilai portofolio Jurnal memakai mata uang pencatatan USD. Hasil Scanner kripto dan periode nonharian tersedia bagi Myoui setelah pemindaian terkait selesai dan tersimpan.
 
 Pemantau Jurnal memeriksa stop-loss dari kuotasi Yahoo Finance setiap menit untuk pelanggan yang mengaktifkannya. Saat kuotasi memenuhi level SL posisi terbuka, konektor mengirim satu pemberitahuan untuk posisi dan level tersebut. Status indikator Stage 2 membedakan lolos, gagal, dan data belum tersedia. Sesi WhatsApp, titik lanjut job, dan catatan pengiriman berada di `/var/lib/myoui-scanner`.
 

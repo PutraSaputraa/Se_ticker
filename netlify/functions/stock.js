@@ -69,7 +69,7 @@ function findPreviousWeekClose(sessions, marketDay) {
 }
 
 // Analisis turunan: status breakout, target, risiko, potensi.
-function buildAnalysis(sessions, index, buyTrigger, base) {
+export function buildAnalysis(sessions, index, buyTrigger, base) {
   const session = sessions[index];
   const close = session.close;
   const level = buyTrigger?.level ?? null;

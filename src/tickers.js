@@ -36,7 +36,7 @@ const marketsBySuffix = new Map(Object.entries(tickerMarkets)
   .filter(([, { suffix }]) => suffix)
   .map(([market, { suffix }]) => [suffix, market]));
 
-function tickerMarket(symbol) {
+export function tickerMarket(symbol) {
   if (catalog.has(symbol)) return catalog.get(symbol);
   if (cryptoPattern.test(symbol)) return 'crypto';
   const suffix = /\.[A-Z]+$/.exec(symbol)?.[0];
