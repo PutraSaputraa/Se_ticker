@@ -3,6 +3,8 @@ export const english = {
   "Tanya Myoui di web": "Ask Myoui on the web",
   "Analisis saham, Pantauan, dan aktivitas Jurnalmu.": "Analyze stocks, your Watchlist, and Journal activity.",
   "Percakapan baru": "New conversation",
+  "Myoui sedang mereset percakapan…": "Myoui is resetting the conversation…",
+  "Konteks percakapan sudah berganti. Kirim ulang pertanyaanmu.": "The conversation has reset. Please send your question again.",
   "Percakapan Myoui": "Myoui conversation",
   "Apa yang ingin kamu periksa hari ini?": "What would you like to review today?",
   "Buka rincian data": "Show data details",

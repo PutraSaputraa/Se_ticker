@@ -22,12 +22,16 @@ function smallValue(value) {
   return undefined;
 }
 
-function stockRow(row) {
+function stockRow(row, mode) {
   if (!row || !symbolPattern.test(row.symbol ?? '')) return null;
   const candidate = { symbol: row.symbol };
   for (const key of candidateFields) {
     const value = smallValue(row[key]);
     if (value !== undefined) candidate[key] = value;
+  }
+  if (mode.startsWith('falling-wedge') && !candidate.confirmationDate) {
+    const date = smallValue(row.confirmation?.date);
+    if (typeof date === 'string') candidate.confirmationDate = date;
   }
   return candidate;
 }
@@ -45,7 +49,7 @@ export function savedScannerSnapshot({ mode, label }, job) {
     || result?.mode !== mode || !Array.isArray(result.results) || !(result.checked > 0)) {
     return { mode, label, status: 'failed', total: null, rows: [] };
   }
-  const rows = result.results.map(stockRow).filter(Boolean);
+  const rows = result.results.map((row) => stockRow(row, mode)).filter(Boolean);
   const sessions = Array.isArray(result.referenceSessions) ? result.referenceSessions : [result.date];
   return {
     mode, label, status: result.failed > 0 ? 'partial' : 'done', total: result.results.length,

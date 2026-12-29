@@ -4,7 +4,8 @@ import { assistantIntent } from '../netlify/functions/shared/assistantIntent.js'
 import { answerStockQuestion } from '../netlify/functions/shared/scannerStockAssistant.js';
 import { assistantPerformance } from '../netlify/functions/shared/assistantJournal.js';
 import { rememberAssistantScan, summarizeAssistantScans } from '../netlify/functions/shared/assistantScanner.js';
-import { assistantConversationRef, assistantMemory, saveAssistantMemory } from '../netlify/functions/shared/assistantConversation.js';
+import { assistantConversationRef, assistantMemory, resetAssistantMemory, saveAssistantMemory } from '../netlify/functions/shared/assistantConversation.js';
+import { scannerSnapshot } from '../netlify/functions/shared/scannerWhatsAppReports.js';
 
 const now = Date.parse('2026-12-29T04:00:00.000Z');
 const day = '2026-12-29';
@@ -39,6 +40,22 @@ const deps = {
   },
 };
 
+function marketWithTrends(entries, index, rising = false) {
+  const history = new Map();
+  const rows = entries.map(({ symbol, rules, rsRating, volume }) => {
+    const market = sample(symbol, rising);
+    market.sessions[index].volume = volume;
+    history.set(symbol, { ...market, index });
+    const { date, close: price } = market.sessions[index];
+    return { symbol, currency: market.currency, current: { date, close: price, rules, rsRating } };
+  });
+  return {
+    ...deps.market,
+    history: async (symbol) => history.get(symbol),
+    stage2: async () => ({ date: day, rows, benchmark: { current: [], previous: [] } }),
+  };
+}
+
 test('scores the entire watchlist, explains the selected result, and re-reads market data on a follow-up', async () => {
   let reads = 0;
   const market = { ...deps.market, history: async (symbol) => { reads++; return sample(symbol); } };
@@ -68,6 +85,51 @@ test('carries the first comparison ticker and resolves ordinal references in Ind
   const third = await ask('How is the second one?', second.memory);
   assert.equal(third.language, 'en');
   assert.equal(third.context.stocks[0].symbol, 'BMRI.JK');
+});
+
+test('keeps a daily overview concise and explains the second ticker in a tied comparison', async () => {
+  const db = mockDb({});
+  const market = marketWithTrends([
+    { symbol: 'BBCA.JK', rules: 'pfffffff', rsRating: 20, volume: 340 },
+    { symbol: 'BMRI.JK', rules: 'pfffffff', rsRating: 28, volume: 320 },
+  ], 268);
+  let fundamentalRequests = 0;
+  market.fundamentals = async () => { fundamentalRequests++; return null; };
+  const ask = (question, previous) => answerStockQuestion(db, { uid: 'member', question, previous, now }, { ...deps, market });
+  const first = await ask('1. BBCA gimana hari ini?');
+  assert.equal(fundamentalRequests, 0);
+  assert.match(first.answer, /Kuotasi: Rp.*29 Des/);
+  assert.match(first.answer, /Sesi teknikal: 2026-12-28 · Stage 2 1\/8/);
+  assert.doesNotMatch(first.answer, /EPS kuartalan|Kedalaman kontraksi/);
+  const second = await ask('Kalau dibandingkan BMRI?', first.memory);
+  const why = await ask('Kenapa yang kedua?', second.memory);
+  assert.match(why.answer, /Alasan penilaian BMRI\.JK/);
+  assert.match(why.answer, /BMRI\.JK memiliki RS Rating lebih tinggi/);
+  assert.match(why.answer, /RS Rating: BMRI\.JK 28 · BBCA\.JK 20/);
+  assert.match(why.answer, /Volume relatif pivot: BMRI\.JK 0,32× · BBCA\.JK 0,34×/);
+  assert.doesNotMatch(why.answer, /Kuotasi:/);
+  assert.match((await ask('Kenapa BMRI?', second.memory)).answer, /Alasan penilaian BMRI\.JK/);
+  const watchlist = await ask('Bagaimana watchlist-ku?', second.memory);
+  const resumed = await ask('Kembali ke perbandingan tadi, kenapa yang kedua?', watchlist.memory);
+  assert.match(resumed.answer, /Alasan penilaian BMRI\.JK/);
+  assert.match((await ask('Apa EPS BBCA?', first.memory)).answer, /EPS kuartalan/);
+  assert.equal(fundamentalRequests, 1);
+});
+
+test('explains the actual Watchlist tiebreaker for equally rated trends without calling them breakouts', async () => {
+  const market = marketWithTrends([
+    { symbol: '4502.T', rules: 'pppppppp', rsRating: 93, volume: 370 },
+    { symbol: 'ABBV', rules: 'pppppppp', rsRating: 81, volume: 620 },
+  ], 269, true);
+  const db = mockDb({ watchlist: ['4502.T', 'ABBV'] });
+  const first = await answerStockQuestion(db, { uid: 'member', question: 'Dari watchlist-ku, saham mana yang paling menarik secara teknikal?', now }, { ...deps, market });
+  assert.match(first.answer, /2 ticker memenuhi 8\/8 Stage 2/);
+  assert.match(first.answer, /belum menunjukkan breakout Pantauan/);
+  assert.match(first.answer, /4502\.T berada di atas ABBV berdasarkan RS Rating \(93 \/ 81\)/);
+  assert.doesNotMatch(first.answer, /cocok dengan permintaanmu/);
+  const why = await answerStockQuestion(db, { uid: 'member', question: 'Kenapa?', previous: first.memory, now }, { ...deps, market });
+  assert.match(why.answer, /berdasarkan RS Rating \(93 \/ 81\)/);
+  assert.doesNotMatch(why.followUps.join(' '), /Kenapa 4502\.T/);
 });
 
 test('resolves positions in displayed order even when they share the same ticker', async () => {
@@ -132,12 +194,40 @@ test('does not count SMA and EMA as different Scanner methods, and applies accou
   const report = { date: day, region: 'auto', scans: [math, cross] };
   const result = summarizeAssistantScans(report, { symbols: [], multi: true, membership: 'outside' }, [{ symbol: 'BBCA.JK' }]);
   assert.deepEqual(result.rows.map(({ symbol, independentModes }) => [symbol, independentModes]), [['NVDA', 2]]);
-  assert.deepEqual(result.crossCounts, { golden: 1, death: 1 });
+  assert.deepEqual(result.crossCounts, { golden: 1, death: 0 });
+  assert.deepEqual(result.modes.map(({ matched }) => matched), [1, 1]);
   assert.deepEqual(result.rows[0].signals.find(({ mode }) => mode === 'golden-cross-daily').averages, ['SMA', 'EMA']);
   const negative = summarizeAssistantScans(report, { symbols: [], category: 'death-cross' });
   assert.deepEqual(negative.rows.map(({ symbol }) => symbol), ['AAPL']);
   const ema = summarizeAssistantScans(report, { symbols: [], category: 'golden-cross', average: 'EMA' });
   assert.deepEqual(ema.rows.map(({ symbol }) => symbol), ['BBCA.JK', 'NVDA']);
+});
+
+test('labels scanner counts within the multi-signal subset and offers a different next question', async () => {
+  const wedgeMode = { mode: 'falling-wedge', label: 'Falling Wedge Pattern' };
+  const wedge = scannerSnapshot(wedgeMode, {
+    mode: wedgeMode.mode, region: 'auto', status: 'done', createdAt: now,
+    result: { mode: wedgeMode.mode, checked: 10, failed: 1, results: [
+      { symbol: 'RISE.JK', date: '2026-12-22', confirmation: { date: '2026-12-25' } },
+    ] },
+  }, day);
+  const consolidation = { mode: 'consolidation-daily', label: 'Konsolidasi', status: 'done', total: 3, rows: [
+    { symbol: 'RISE.JK', date: '2026-12-28' }, { symbol: 'BBCA.JK' }, { symbol: 'BMRI.JK' },
+  ] };
+  const report = { date: day, region: 'auto', scans: [consolidation, wedge] };
+  const db = mockDb({});
+  const ask = (question, previous) => answerStockQuestion(db, { uid: 'member', question, previous, now },
+    { ...deps, scanner: { archive: async () => report } });
+  const overview = await ask('Apa hasil Scanner hari ini?');
+  assert.match(overview.answer, /3 ticker unik/);
+  assert.match(overview.answer, /Konsolidasi: 3 ticker/);
+  const multiple = await ask('Ada saham yang muncul di lebih dari satu Scanner?', overview.memory);
+  assert.match(multiple.answer, /1 ticker muncul di minimal dua metode/);
+  assert.match(multiple.answer, /Konsolidasi: 1 ticker/);
+  assert.match(multiple.answer, /breakout 2026-12-22 · konfirmasi 2026-12-25/);
+  assert.doesNotMatch(multiple.answer, /Lanjut\? Ada ticker dari beberapa Scanner/i);
+  const drill = await ask(multiple.followUps[0], multiple.memory);
+  assert.deepEqual(drill.context.scanner.rows.map(({ symbol }) => symbol), ['RISE.JK']);
 });
 
 test('indexes completed crypto scans by scope and day without replacing a newer result', async () => {
@@ -188,8 +278,37 @@ test('keeps web sessions isolated by account and ignores out-of-order memory wri
   assert.equal(assistantMemory(snapshot({ updatedAt: now - 86_400_001, memory: { view: 'stock' } }), now), null);
   const calls = [];
   const transaction = { set: (...args) => calls.push(args) };
-  saveAssistantMemory(transaction, first, snapshot({ startedAt: now + 1 }), { view: 'scanner' }, now);
+  const turn = { startedAt: now, resetId: null, now };
+  saveAssistantMemory(transaction, first, snapshot({ startedAt: now + 1 }), { view: 'scanner' }, turn);
   assert.equal(calls.length, 0);
-  saveAssistantMemory(transaction, first, snapshot({ startedAt: now - 1 }), { view: 'portfolio' }, now);
+  saveAssistantMemory(transaction, first, snapshot({ startedAt: now - 1 }), { view: 'portfolio' }, turn);
   assert.equal(calls[0][1].memory.view, 'portfolio');
+});
+
+test('expires conversation context at midnight WIB and drops turns that finish after reset', () => {
+  const beforeMidnight = Date.parse('2026-12-29T16:59:59Z');
+  const midnight = beforeMidnight + 1000;
+  const memory = { view: 'stock', subjects: ['BBCA.JK'] };
+  const oldSession = snapshot({ startedAt: beforeMidnight, updatedAt: beforeMidnight, memory });
+  const legacySession = snapshot({ updatedAt: beforeMidnight, memory });
+  assert.deepEqual(assistantMemory(oldSession, midnight - 1), memory);
+  assert.deepEqual(assistantMemory(legacySession, midnight - 1), memory);
+  assert.equal(assistantMemory(oldSession, midnight), null);
+  assert.equal(assistantMemory(legacySession, midnight), null);
+
+  const writes = [];
+  const transaction = { set: (...args) => writes.push(args) };
+  const lateTurn = { startedAt: beforeMidnight, resetId: null, now: midnight };
+  assert.equal(saveAssistantMemory(transaction, 'session', oldSession, memory, lateTurn), false);
+  assert.equal(writes.length, 0);
+
+  resetAssistantMemory(transaction, 'session');
+  const resetRecord = writes.at(-1)[1];
+  const resetSession = snapshot(resetRecord);
+  assert.equal(assistantMemory(resetSession, beforeMidnight), null);
+  assert.equal(saveAssistantMemory(transaction, 'session', resetSession, memory, { ...lateTurn, now: beforeMidnight }), false);
+  assert.equal(saveAssistantMemory(transaction, 'session', resetSession, memory, {
+    startedAt: midnight, resetId: resetRecord.resetId, now: midnight,
+  }), true);
+  assert.deepEqual(assistantMemory(snapshot(writes.at(-1)[1]), midnight), memory);
 });

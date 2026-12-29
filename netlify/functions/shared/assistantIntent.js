@@ -224,6 +224,12 @@ export async function assistantIntent(question, previous, known, complete, suppl
   const market = Object.entries(markets).find(([, pattern]) => pattern.test(text))?.[0] ?? (/\b(?:AS|US|U\.S)\b/.test(text) ? 'us' : null);
   const category = namedCategory(text);
   const { symbols: explicit, alternatives } = findSymbols(text, known, market);
+  const declaredView = localView(text, explicit, category);
+  if (!explicit.length && declaredView && declaredView !== previous?.view
+    && /\b(?:tadi|sebelumnya|earlier|previous|back to)\b/i.test(text)) {
+    const topic = previous?.topics?.find(({ view }) => view === declaredView);
+    if (topic) previous = { ...topic, adviceNoticeShown: previous.adviceNoticeShown };
+  }
   const priorSubjects = previous?.subjects ?? [];
   const compare = /\b(?:bandingkan|dibanding(?:kan)?|perbandingan|compare|versus|vs|keduanya|both|mana (?:yang )?lebih|which is better)\b/i.test(text);
   const ordinal = [/\b(?:(?:yang|posisi|setup) pertama|the first|nomor satu|no\.?\s*1)\b/i,
@@ -233,7 +239,6 @@ export async function assistantIntent(question, previous, known, complete, suppl
   const more = /\b(?:selengkapnya|lebih lengkap|lebih banyak|lanjut(?:kan)?|show more|details?|lebih detail|lebih dalam)\b/i.test(text);
   const reference = ordinal >= 0 || why || compare || more
     || /\b(?:tadi|sebelumnya|yang ini|yang itu|saham (?:ini|itu|tersebut)|harganya|risikonya|kondisinya|that (?:stock|one)|it|them|those|the previous|gimana kalau|how about|what about)\b/i.test(text);
-  const declaredView = localView(text, explicit, category);
   const referring = Boolean(previous && reference);
   const whyWatch = referring && why && previous.view === 'watchlist' && ['stock', null].includes(declaredView);
   const followUpView = referring && (!declaredView || (whyWatch || (declaredView === 'stock' && !explicit.length)));
@@ -249,13 +254,19 @@ export async function assistantIntent(question, previous, known, complete, suppl
   let symbols = explicit;
   const priorChoice = ordinal >= 0 ? previous?.choices?.[ordinal] : null;
   const ordinalSubject = ordinal >= 0 ? priorChoice?.symbol ?? priorSubjects[ordinal] : null;
-  const ordinalComparison = ordinalSubject && previous?.view === 'comparison' && /\b(?:lebih|better|stronger|weaker|why|kenapa)\b/i.test(text);
-  if (ordinal >= 0 && !explicit.length) symbols = ordinalComparison ? priorSubjects : ordinalSubject ? [ordinalSubject] : [];
+  const comparisonSubject = previous?.view === 'comparison' && !aspect
+    ? (ordinalSubject && (why || /\b(?:lebih|better|stronger|weaker)\b/i.test(text)) ? ordinalSubject
+      : why && explicit.length === 1 && priorSubjects.includes(explicit[0]) ? explicit[0] : null)
+    : null;
+  if (comparisonSubject) {
+    view = 'comparison';
+    symbols = priorSubjects;
+  } else if (ordinal >= 0 && !explicit.length) symbols = ordinalSubject ? [ordinalSubject] : [];
   else if (compare && priorSubjects.length && explicit.length === 1 && ['stock', 'comparison'].includes(view)) {
     symbols = [...new Set([priorSubjects[0], ...explicit])];
   } else if (why && referring && !explicit.length && view === 'watchlist' && previous.leadSymbol) symbols = [previous.leadSymbol];
   else if ((referring || reFilter) && !explicit.length && ['stock', 'comparison', 'risk', 'setups', 'portfolio'].includes(view)) symbols = priorSubjects;
-  if (['stock', 'comparison'].includes(view) && symbols.length > 1 && (ordinal < 0 || ordinalComparison)) view = 'comparison';
+  if (['stock', 'comparison'].includes(view) && symbols.length > 1 && ordinal < 0) view = 'comparison';
   if (view === 'comparison' && symbols.length === 1 && ordinal >= 0) view = 'stock';
   // Carry the filter only for continuations of the same view.
   const carried = (referring || reFilter || (Boolean(category) && previous?.view === 'scanner')) && previous?.view === view ? previous : {};
@@ -266,7 +277,7 @@ export async function assistantIntent(question, previous, known, complete, suppl
   const membership = /\b(?:belum|untuk|cocok|outside|not in|add to)\b/i.test(text) ? 'outside' : 'inside';
   const personalGuidance = /\b(?:harus (?:beli|jual|entry)|should i (?:buy|sell|enter)|boleh (?:beli|jual|entry)|entry sekarang|beli sekarang|cocok (?:buat|untuk)ku)\b/i.test(text);
   return {
-    view, language, symbols, alternatives, ordinal, ordinalSubject,
+    view, language, symbols, alternatives, ordinal, ordinalSubject, comparisonSubject,
     positionId: priorChoice?.id && !explicit.length && (previous.view === view
       || (previous.view === 'portfolio' && view === 'risk')) ? priorChoice.id : null,
     invalidDate: [...text.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].some(([date]) => !validAssistantDate(date)),
@@ -288,7 +299,8 @@ export async function assistantIntent(question, previous, known, complete, suppl
     side: /\b(?:long|short)\b/i.exec(text)?.[0].toLowerCase() ?? carried.side ?? null,
     positionType: /\b(?:spot|futures)\b/i.exec(text)?.[0].toLowerCase() ?? carried.positionType ?? null,
     tradeHistory: view === 'performance' && /\b(?:riwayat|history|per transaksi|per trade)\b/i.test(text),
-    multi: /\b(?:lebih dari satu|beberapa scanner|multi|multiple|lebih dari 1)\b/i.test(text),
+    multi: /\b(?:lebih dari satu|beberapa scanner|lintas (?:metode|scanner)|multi|multiple|lebih dari 1)\b/i.test(text)
+      || (view === 'scanner' && carried.multi === true),
     average: view === 'scanner' ? /\b(?:sma|ema)\b/i.exec(text)?.[0].toUpperCase() ?? carried.average ?? null : null,
     membership: view === 'scanner' && fromWatchlist ? membership : carried.membership ?? null,
     compare: compare || planner?.comparison === true || /\b(?:perbedaan|difference|dibanding|sejak|versus)\b/i.test(text),

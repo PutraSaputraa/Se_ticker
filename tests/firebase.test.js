@@ -20,6 +20,7 @@ import { scannerDay } from '../src/scannerDaily.js';
 import { readStage2Day, stockTrendSample, storeStage2Day } from '../netlify/functions/shared/assistantStage2.js';
 import { issueScannerCode, claimScannerCode, links, updateScannerDelivery } from '../netlify/functions/shared/scannerWhatsAppLinks.js';
 import { assistantConversationRef, assistantMemory } from '../netlify/functions/shared/assistantConversation.js';
+import { assistantReply } from '../netlify/functions/scanner-whatsapp.js';
 import { getScannerReport } from '../netlify/functions/shared/scannerWhatsAppReports.js';
 import { monitorScannerStopLosses } from '../netlify/functions/shared/scannerStopLoss.js';
 import { checkScannerDelivery, scannerChatReply, scannerStopDeliveryBatch } from '../netlify/functions/shared/scannerWhatsAppDelivery.js';
@@ -59,9 +60,18 @@ test('Myoui memuat laporan lama dan menyimpan stop-loss bernama emiten satu kali
     assert.match(chat.reply, /002352\.SZ/);
     assert.deepEqual(await scannerChatReply(db, request), chat);
     const [linked] = (await links(db).where('uid', '==', testUid).get()).docs;
-    const conversation = await assistantConversationRef(db, testUid, 'whatsapp', linked.data().generation).get();
-    assert.equal(assistantMemory(conversation)?.view, 'dashboard');
+    const conversation = assistantConversationRef(db, testUid, 'whatsapp', linked.data().generation);
+    assert.equal(assistantMemory(await conversation.get())?.view, 'dashboard');
     await updateScannerDelivery(db, testUid, { daily: true });
+    const resetRequest = { ...request, id: `myoui-reset-${testUid}`, text: ' /RESET ' };
+    const reset = await scannerChatReply(db, resetRequest);
+    assert.match(reset.reply, /konteks percakapan sudah direset/i);
+    assert.equal(assistantMemory(await conversation.get()), null);
+    assert.equal((await linked.ref.get()).data().daily, true);
+    await linked.ref.update({ nextQuestionAt: 0 });
+    assert.match((await scannerChatReply(db, { ...request, id: `myoui-after-reset-${testUid}` })).reply, /002352\.SZ/);
+    assert.deepEqual(await scannerChatReply(db, resetRequest), reset);
+    assert.equal(assistantMemory(await conversation.get())?.view, 'dashboard');
     assert.match((await scannerChatReply(db, { ...request, id: `myoui-stop-daily-${testUid}`, text: 'STOP' })).reply, /Ringkasan harian dihentikan/);
     assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
     assert.equal((await updateScannerDelivery(db, testUid, { stopLoss: true })).stopLoss, true);
@@ -79,6 +89,31 @@ test('Myoui memuat laporan lama dan menyimpan stop-loss bernama emiten satu kali
     assert.equal((await linked.ref.get()).data().stopLoss, false);
     await db.doc(`users/${testUid}`).set({ journal: [{ ...trade, id: 'another-position' }] });
     assert.equal(await monitorScannerStopLosses(db, async () => quote, now), 0);
+  } finally {
+    await db.terminate();
+  }
+}, { timeout: 30_000 });
+
+test('Myoui resets only the active web conversation', async () => {
+  const db = new Firestore({ projectId: 'demo-seticker' });
+  const testUid = `myoui-web-${crypto.randomUUID()}`;
+  const session = 'web-session-1';
+  const other = assistantConversationRef(db, testUid, 'web', 'web-session-2');
+  const current = assistantConversationRef(db, testUid, 'web', session);
+  const ask = (question) => assistantReply(db, testUid, new Request('https://seticker.example/.netlify/functions/scanner-whatsapp?assistant=1', {
+    method: 'POST', body: JSON.stringify({ question, session, language: 'en' }),
+  }));
+  try {
+    await db.doc(`users/${testUid}`).set({ history: ['BBCA.JK'] });
+    await other.set({ startedAt: Date.now(), memory: { view: 'portfolio' } });
+    const first = await ask('Show my search history');
+    assert.match(first.answer, /BBCA\.JK/);
+    assert.equal(assistantMemory(await current.get())?.view, 'dashboard');
+    const reset = await ask('/reset');
+    assert.equal(reset.reset, true);
+    assert.match(reset.answer, /Conversation reset/);
+    assert.equal(assistantMemory(await current.get()), null);
+    assert.equal(assistantMemory(await other.get())?.view, 'portfolio');
   } finally {
     await db.terminate();
   }

@@ -1,3 +1,4 @@
+import { scannerDay } from '../../src/scannerDaily.js';
 import { firebaseConfig, verifyUser } from './shared/firebaseUser.js';
 import { serverFirestore } from './shared/serverFirestore.js';
 import {
@@ -6,30 +7,40 @@ import {
 } from './shared/scannerWhatsAppLinks.js';
 import { getScannerReport } from './shared/scannerWhatsAppReports.js';
 import { answerStockQuestion } from './shared/scannerStockAssistant.js';
-import { assistantConversationRef, assistantMemory, saveAssistantMemory } from './shared/assistantConversation.js';
+import {
+  assistantConversationRef, assistantMemory, assistantResetReply, isAssistantReset, resetAssistantMemory, saveAssistantMemory,
+} from './shared/assistantConversation.js';
 
-async function assistantReply(db, uid, request) {
+export async function assistantReply(db, uid, request) {
   const body = await request.json().catch(() => null);
   const question = typeof body?.question === 'string' ? body.question.trim() : '';
   if (!question || question.length > 1200) throw new ScannerWhatsAppError(400, 'Masukkan pertanyaan hingga 1.200 karakter.');
   const ref = db.collection('scannerStockChatRate').doc(digestId(uid));
   const conversation = assistantConversationRef(db, uid, 'web', body.session);
-  const { previous, startedAt } = await db.runTransaction(async (transaction) => {
+  const language = ['id', 'en'].includes(body.language) ? body.language : undefined;
+  if (isAssistantReset(question)) {
+    await db.runTransaction(async (transaction) => resetAssistantMemory(transaction, conversation));
+    return { reset: true, answer: assistantResetReply(language), language: language ?? 'id', day: scannerDay() };
+  }
+  const turn = await db.runTransaction(async (transaction) => {
     const [rate, session] = await transaction.getAll(ref, conversation);
     const startedAt = Date.now();
     if (rate.data()?.nextAt > startedAt) throw new ScannerWhatsAppError(429, 'Tunggu beberapa detik sebelum bertanya lagi.');
     transaction.set(ref, { nextAt: startedAt + 5_000 });
-    return { previous: assistantMemory(session, startedAt), startedAt };
+    return {
+      previous: assistantMemory(session, startedAt), startedAt, resetId: session.data()?.resetId ?? null,
+      focus: session.exists ? undefined : body.focus,
+    };
   });
-  const language = ['id', 'en'].includes(body.language) ? body.language : undefined;
   const { memory, ...response } = await answerStockQuestion(db, {
-    uid, question, previous, focus: body.focus, language, origin: new URL(request.url).origin,
+    uid, question, previous: turn.previous, focus: turn.focus, language, origin: new URL(request.url).origin,
   });
-  await db.runTransaction(async (transaction) => {
+  const saved = await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(conversation);
-    saveAssistantMemory(transaction, conversation, snapshot, memory, startedAt);
+    return saveAssistantMemory(transaction, conversation, snapshot, memory, turn);
   });
-  return response;
+  if (!saved) throw new ScannerWhatsAppError(409, 'Konteks percakapan sudah berganti. Kirim ulang pertanyaanmu.');
+  return { ...response, day: scannerDay(turn.startedAt) };
 }
 
 export default async function scannerWhatsApp(request) {

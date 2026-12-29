@@ -151,18 +151,33 @@ function watchSignal(entry, reference, levels) {
 
 const watchStrength = { breakout: 3, near: 1, none: 0, unavailable: -1 };
 
-export function rankAssistantStocks(a, b) {
-  // Give confirmed price, volume and pivot evidence a role separate from Stage 2.
-  const evidence = ({ watch, levels }) => (watch ? watchStrength[watch.status] + (watch.volumePass ? 2 : 0) : 0)
+function signalEvidence({ watch, levels }) {
+  return (watch ? (watchStrength[watch.status] ?? 0) + (watch.volumePass ? 2 : 0) : 0)
     + (levels?.pivot?.rvolOk && levels.pivot.breakout ? 2 : 0)
-    + (levels?.pivot?.chaseOk === false ? -2 : 0)
+    - (levels?.pivot?.chaseOk === false ? 2 : 0)
     + (levels?.breakoutVolumeConfirmed && levels.resistanceBroken ? 1 : 0);
-  return evidence(b) - evidence(a) || (b.current?.passed ?? 0) - (a.current?.passed ?? 0)
-    || (a.current?.missing ?? 8) - (b.current?.missing ?? 8)
-    || (b.current?.rsRating ?? -1) - (a.current?.rsRating ?? -1)
-    || Math.abs(a.watch?.distancePct ?? Infinity) - Math.abs(b.watch?.distancePct ?? Infinity)
-    || (b.watch?.dayVolumeRatio ?? -1) - (a.watch?.dayVolumeRatio ?? -1)
-    || (b.watch?.rating ?? 0) - (a.watch?.rating ?? 0);
+}
+
+const rankingFactors = [
+  ['signals', signalEvidence],
+  ['stage', (stock) => stock.current?.passed ?? 0],
+  ['coverage', (stock) => -(stock.current?.missing ?? 8)],
+  ['rs', (stock) => stock.current?.rsRating ?? -1],
+  ['distance', (stock) => -Math.abs(stock.watch?.distancePct ?? Infinity)],
+  ['volume', (stock) => stock.watch?.dayVolumeRatio ?? -1],
+  ['rating', (stock) => stock.watch?.rating ?? 0],
+];
+
+function stockRankDifference(a, b) {
+  for (const [factor, value] of rankingFactors) {
+    const difference = value(b) - value(a);
+    if (difference) return { factor, difference };
+  }
+  return null;
+}
+
+export function rankAssistantStocks(a, b) {
+  return stockRankDifference(a, b)?.difference ?? 0;
 }
 
 export async function readAssistantWatchlist(entries, market, intent) {
@@ -179,9 +194,8 @@ export async function readAssistantWatchlist(entries, market, intent) {
     }, stock.previousLevels);
     return { ...stock, watch, previousWatch: stock.previousLevels && prior ? prior : null };
   });
-  const matches = all.filter((stock) => {
+  const ranked = all.filter((stock) => {
     const { watch, current, previous, previousWatch } = stock;
-    if (intent.symbols.length && !intent.symbols.includes(stock.symbol)) return false;
     if (intent.market && stock.market !== intent.market) return false;
     if (intent.category && !watch.categories.includes(intent.category)) return false;
     if (intent.stars && watch.rating !== intent.stars) return false;
@@ -200,11 +214,17 @@ export async function readAssistantWatchlist(entries, market, intent) {
     }
     return true;
   }).sort(rankAssistantStocks);
+  const matches = intent.symbols.length ? ranked.filter(({ symbol }) => intent.symbols.includes(symbol)) : ranked;
+  const first = matches[0];
+  const peer = ranked.find(({ symbol }) => symbol !== first?.symbol);
+  const difference = first && peer ? stockRankDifference(first, peer) : null;
   return {
     total: all.length, checked: all.filter(({ levels }) => levels).length,
     volumeChecked: all.filter(({ watch }) => watch.volumePass !== null).length, withTrend: all.filter(({ current }) => current).length,
     breakouts: all.filter(({ watch }) => watch.status === 'breakout').length,
     near: all.filter(({ watch }) => watch.status === 'near').length,
+    fullStage2: matches.filter(({ current }) => current?.passed === 8).length,
+    priority: first && peer ? { symbol: first.symbol, peer, factor: difference?.factor, leads: difference?.difference < 0 } : null,
     matches, skipped: all.filter(({ watch }) => watch.status === 'unavailable').length,
   };
 }

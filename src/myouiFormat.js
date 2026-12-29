@@ -1,10 +1,10 @@
 const numberFormats = new Map();
 
-export function myouiNumber(value, language, fractionDigits = 0) {
-  const key = language + ':' + fractionDigits;
+export function myouiNumber(value, language, fractionDigits = 0, maximumFractionDigits = 4) {
+  const key = [language, fractionDigits, maximumFractionDigits].join(':');
   if (!numberFormats.has(key)) {
     numberFormats.set(key, new Intl.NumberFormat(language === 'en' ? 'en-US' : 'id-ID', {
-      minimumFractionDigits: fractionDigits, maximumFractionDigits: 4,
+      minimumFractionDigits: fractionDigits, maximumFractionDigits,
     }));
   }
   return numberFormats.get(key).format(value);

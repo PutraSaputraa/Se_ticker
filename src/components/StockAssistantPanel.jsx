@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import useTranslation from '../useTranslation.js';
 import { localizedDateFormat, localizedNumberFormat } from '../i18n.js';
 import { myouiMoney } from '../myouiFormat.js';
+import { scannerDay } from '../scannerDaily.js';
 import WorkspaceIcon from './WorkspaceIcon.jsx';
 
 const suggestions = [
@@ -127,12 +128,37 @@ export default function StockAssistantPanel({ ask, uid }) {
   const heading = useId();
   const input = useRef(null);
   const log = useRef(null);
-  const active = useRef(false);
-  const [session, setSession] = useState(() => sessionFor(uid));
+  const active = useRef(null);
+  const conversationDay = useRef(scannerDay());
+  const [session] = useState(() => sessionFor(uid));
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState([]);
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    let timer;
+    function syncDay() {
+      const now = Date.now();
+      const day = scannerDay(now);
+      if (day !== conversationDay.current) {
+        conversationDay.current = day;
+        setTurns([]);
+        setNotice('');
+        setError('');
+      }
+      const nextMidnight = Date.parse(day + 'T00:00:00+07:00') + 86_400_000;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(syncDay, nextMidnight - now);
+    }
+    syncDay();
+    document.addEventListener('visibilitychange', syncDay);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', syncDay);
+    };
+  }, []);
 
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -140,31 +166,51 @@ export default function StockAssistantPanel({ ask, uid }) {
 
   async function send(value) {
     const text = value.trim();
-    if (!text || active.current) return;
-    active.current = true;
+    const reset = text.toLowerCase() === '/reset';
+    if (!text || (active.current && (!reset || active.current.reset))) return;
+    const turn = { reset };
+    active.current = turn;
     setPending(text);
     setError('');
+    setNotice('');
     setQuestion('');
     try {
       const response = await ask({ question: text, session, language });
-      setTurns((current) => [...current.slice(-19), { question: text, response }]);
+      if (active.current !== turn) return;
+      const today = scannerDay();
+      if (response.day && response.day !== today) {
+        setError('Konteks percakapan sudah berganti. Kirim ulang pertanyaanmu.');
+        setQuestion(text);
+        return;
+      }
+      const sameDay = conversationDay.current === today;
+      conversationDay.current = today;
+      if (response.reset) {
+        setTurns([]);
+        setNotice(response.answer);
+      } else {
+        setTurns((current) => [...(sameDay ? current.slice(-19) : []), { question: text, response }]);
+      }
     } catch (reason) {
-      setError(reason.message);
-      setQuestion(text);
+      if (active.current === turn) {
+        setError(reason.message);
+        setQuestion(text);
+      }
     } finally {
-      active.current = false;
-      setPending('');
+      if (active.current === turn) {
+        active.current = null;
+        setPending('');
+      }
     }
   }
 
   function resetConversation() {
-    setSession(newSession(uid));
-    setTurns([]);
-    setQuestion('');
-    setError('');
+    void send('/reset');
     input.current?.focus();
   }
 
+  const resetting = pending.toLowerCase() === '/reset';
+  const canSend = question.trim() && (!pending || (!resetting && question.trim().toLowerCase() === '/reset'));
   const followUps = turns.at(-1)?.response.followUps ?? [];
   const choices = turns.length ? followUps : suggestions.map((suggestion) => t(suggestion));
   return <section className="research-panel whatsapp-panel assistant-panel" aria-labelledby={heading}>
@@ -174,12 +220,12 @@ export default function StockAssistantPanel({ ask, uid }) {
         <div><h2 id={heading}>{t('Myoui Asisten Trading')}</h2>
           <p>{t('Analisis saham, Pantauan, dan aktivitas Jurnalmu.')}</p></div>
       </div>
-      <button className="journal-secondary-button assistant-reset" type="button" disabled={Boolean(pending)} onClick={resetConversation}>
+      <button className="journal-secondary-button assistant-reset" type="button" disabled={resetting} onClick={resetConversation}>
         <WorkspaceIcon name="plus" size={16} />{t('Percakapan baru')}
       </button>
     </header>
     <div ref={log} className="assistant-log" role="log" aria-label={t('Percakapan Myoui')} aria-live="polite">
-      {!turns.length && !pending && <p className="assistant-intro">{t('Apa yang ingin kamu periksa hari ini?')}</p>}
+      {!turns.length && !pending && <p className="assistant-intro">{notice || t('Apa yang ingin kamu periksa hari ini?')}</p>}
       {turns.map(({ question: text, response }, index) => (
         <article className="assistant-turn" key={index}>
           <p className="assistant-question">{text}</p>
@@ -197,7 +243,7 @@ export default function StockAssistantPanel({ ask, uid }) {
       ))}
       {pending && <div className="assistant-turn">
         <p className="assistant-question">{pending}</p>
-        <p className="assistant-reply assistant-pending">{t('Myoui sedang menyiapkan jawaban…')}</p>
+        <p className="assistant-reply assistant-pending">{t(resetting ? 'Myoui sedang mereset percakapan…' : 'Myoui sedang menyiapkan jawaban…')}</p>
       </div>}
     </div>
     <form className="assistant-compose" onSubmit={(event) => { event.preventDefault(); void send(question); }}>
@@ -217,7 +263,7 @@ export default function StockAssistantPanel({ ask, uid }) {
               void send(question);
             }
           }} />
-        <button className="check-button assistant-send" type="submit" disabled={Boolean(pending) || !question.trim()}>{t('Kirim')}</button>
+        <button className="check-button assistant-send" type="submit" disabled={!canSend}>{t('Kirim')}</button>
       </div>
     </form>
   </section>;

@@ -24,7 +24,9 @@ function writer(language) {
   const en = language === 'en';
   const l = (id, english) => en ? english : id;
   const unavailable = l('Belum tersedia', 'Unavailable');
-  const n = (value) => Number.isFinite(value) ? myouiNumber(value, language) : unavailable;
+  const n = (value) => Number.isFinite(value)
+    ? myouiNumber(value, language, 0, Math.abs(value) < 0.01 ? 4 : 2)
+    : unavailable;
   const pct = (value) => Number.isFinite(value) ? n(value) + '%' : unavailable;
   const signed = (value) => Number.isFinite(value) ? (value > 0 ? '+' : '') + pct(value) : unavailable;
   const money = (value, currency = 'USD') => myouiMoney(value, currency, language);
@@ -42,10 +44,81 @@ const item = (label, value) => label + ': ' + value;
 const finiteItem = (label, value, format) => Number.isFinite(value) ? item(label, format(value)) : null;
 const range = (period) => period && (period.from === period.to ? period.from : period.from + ' s.d. ' + period.to);
 
+function stockQuoteLine({ quote, reference, currency }, f) {
+  const price = quote?.price ?? reference?.close;
+  const time = Number.isFinite(price) ? ' · ' + f.when(quote?.date ?? reference?.date, quote?.timestamp) : '';
+  return item(quote ? f.l('Kuotasi', 'Quote') : f.l('Penutupan', 'Close'), f.money(price, quote?.currency ?? currency) + time);
+}
+
+function stockOverview(stock, f, sections) {
+  const { l, n, money } = f;
+  const { current, levels, reference, quote, currency } = stock;
+  const status = stockStatuses[levels?.status]?.[f.en ? 1 : 0];
+  const price = quote?.price ?? reference?.close;
+  const session = reference?.date ?? current?.date;
+  const stage = current ? current.passed + '/8' + (current.missing ? ' · ' + current.missing + l(' data belum tersedia', ' unavailable') : '') : null;
+  const sameSession = stage && current.date === session;
+  const priceLevels = [
+    finiteItem('Buy Trigger', levels?.buyTrigger, (value) => money(value, currency)),
+    finiteItem('Resistance', levels?.resistance50, (value) => money(value, currency)),
+  ].filter(Boolean);
+  sections.push(section('', [
+    stockQuoteLine(stock, f),
+    session && item(l('Sesi teknikal', 'Technical session'), session + (sameSession ? ' · Stage 2 ' + stage : '')),
+    stage && !sameSession && item('Stage 2', stage + ' · ' + current.date),
+    finiteItem(l('Volume relatif pivot', 'Pivot relative volume'), levels?.pivot?.rvol, (value) => n(value) + '×'),
+    priceLevels.length ? priceLevels.join(' · ') : null,
+    stock.marketState === 'CLOSED' && l('Bursa dilaporkan tutup oleh sumber kuotasi.', 'The quote source reports the market closed.'),
+    stock.quoteDelayMinutes > 0 && l('Sumber menandai kuotasi sebagai tertunda.', 'The source marks the quote as delayed.'),
+  ]));
+  const lead = !Number.isFinite(price) ? l('Harga ticker belum tersedia.', 'The ticker price is unavailable.')
+    : status ? item(l('Status teknikal', 'Technical status'), status) : null;
+  return { title: f.label(stock), lead };
+}
+
+function comparisonExplanation(ctx, intent, f, sections) {
+  const { stocks, comparison } = ctx;
+  const { l, n } = f;
+  const focus = stocks.find(({ symbol }) => symbol === intent.comparisonSubject)
+    ?? comparison?.leading ?? stocks[0];
+  const peer = stocks.find(({ symbol }) => symbol === comparison?.leading?.symbol && symbol !== focus.symbol)
+    ?? stocks.find(({ symbol }) => symbol !== focus.symbol);
+  if (!peer) return null;
+
+  const pair = (format) => [focus, peer].map((stock) => stock.symbol + ' ' + format(stock)).join(' · ');
+  const stage = ({ current }) => current
+    ? current.passed + '/8' + (current.missing ? ' (' + current.missing + l(' data belum tersedia)', ' unavailable)') : '')
+    : f.unavailable;
+  sections.push(section('', [
+    item('Stage 2', pair(stage)),
+    item('RS Rating', pair(({ current }) => n(current?.rsRating))),
+    item(l('Volume relatif pivot', 'Pivot relative volume'), pair(({ levels }) => Number.isFinite(levels?.pivot?.rvol)
+      ? n(levels.pivot.rvol) + '×' : f.unavailable)),
+    item(l('Status teknikal', 'Technical status'), pair(({ levels }) => stockStatuses[levels?.status]?.[f.en ? 1 : 0] ?? f.unavailable)),
+  ]));
+  let lead = comparison?.leading
+    ? comparison.leading.symbol + l(' memiliki konfirmasi teknikal lebih lengkap pada perbandingan ini.', ' has stronger technical confirmation in this comparison.')
+    : l('Data sesi acuan belum memberi keunggulan teknikal yang jelas bagi ' + focus.symbol + ' dibanding ' + peer.symbol + '.',
+      'The session data does not establish a clear technical lead for ' + focus.symbol + ' over ' + peer.symbol + '.');
+  const focusRs = focus.current?.rsRating;
+  const peerRs = peer.current?.rsRating;
+  if (comparison && !comparison.leading && Number.isFinite(focusRs) && Number.isFinite(peerRs) && focusRs !== peerRs) {
+    const strongerRs = focusRs > peerRs ? focus : peer;
+    lead = strongerRs.symbol + l(' memiliki RS Rating lebih tinggi. ', ' has the higher RS Rating. ') + lead;
+  }
+  return { title: l('Alasan penilaian ' + focus.symbol, 'Why ' + focus.symbol), lead };
+}
+
 function stocksMessage(ctx, intent, f, sections) {
-  const { l, n, money, pct, signed, when, label, rule, unavailable } = f;
+  const { l, n, money, pct, signed, label, rule, unavailable } = f;
   const { stocks } = ctx;
   const single = stocks.length === 1;
+  if (single && !intent.aspect && !intent.why && !intent.more && !intent.personalGuidance
+    && !/\b(?:pasti|jamin|guarantee|sure)\b/i.test(ctx.question)) return stockOverview(stocks[0], f, sections);
+  if (!single && intent.view === 'comparison' && (intent.comparisonSubject || (intent.why && !intent.aspect))) {
+    const explanation = comparisonExplanation(ctx, intent, f, sections);
+    if (explanation) return explanation;
+  }
   const title = intent.aspect === 'stage2' ? l('Analisis Stage 2', 'Stage 2 analysis') : single ? label(stocks[0]) : l('Perbandingan saham', 'Stock comparison');
   const compact = single && intent.aspect === 'price';
   const showRules = intent.aspect === 'stage2' && (intent.why || intent.more || single);
@@ -53,8 +126,7 @@ function stocksMessage(ctx, intent, f, sections) {
     const { quote, current, currency, levels, reference, alternate, fundamentals } = stock;
     const price = quote?.price ?? reference?.close;
     const quick = [
-      item(quote ? l('Kuotasi', 'Quote') : l('Penutupan', 'Close'), money(price, quote?.currency ?? currency)
-        + (Number.isFinite(price) ? ' · ' + when(quote?.date ?? reference?.date, quote?.timestamp) : '')),
+      stockQuoteLine(stock, f),
       Number.isFinite(reference?.changePct) && !compact && item(l('Perubahan sesi acuan', 'Session change'), signed(reference.changePct)),
       stock.marketState === 'CLOSED' && l('Bursa dilaporkan tutup oleh sumber kuotasi.', 'The quote source reports the market closed.'),
       stock.quoteDelayMinutes > 0 && l('Sumber menandai kuotasi ini sebagai tertunda.', 'The source marks this quote as delayed.'),
@@ -126,7 +198,6 @@ function stocksMessage(ctx, intent, f, sections) {
       compared.leading.levels?.pivot?.chaseOk === false && l('Jarak dari pivot melampaui ambang ekstensi Minervini.', 'The distance from pivot exceeds the Minervini extension threshold.'),
       l('Bandingkan juga jarak entry dan stop-loss sebelum menilai risiko.', 'Check entry and stop-loss distances when assessing risk.'),
     ]));
-    if (intent.ordinalSubject && compared.leading?.symbol === intent.ordinalSubject) lead = l('Dalam perbandingan ini, ', 'In this comparison, ') + lead;
   }
   if ((currentFullScore(stocks) || /\b8\/8\b/.test(ctx.question)) && /\b(?:pasti|jamin|guarantee|sure)\b/i.test(ctx.question)) {
     lead = l('Skor 8/8 mengukur kriteria tren. Harga masih bisa turun setelah seluruh kriteria terpenuhi.',
@@ -137,6 +208,41 @@ function stocksMessage(ctx, intent, f, sections) {
 
 function currentFullScore(stocks) {
   return stocks.some(({ current }) => current?.passed === 8);
+}
+
+function watchlistPriority(stock, priority, f) {
+  if (!stock || !priority?.factor || priority.symbol !== stock.symbol) return null;
+  const { l, n, signed, watchStatus } = f;
+  const { factor, leads, peer } = priority;
+  const metrics = {
+    stage: [l('Stage 2 yang lolos', 'Stage 2 criteria passed'), ({ current }) => current ? current.passed + '/8' : f.unavailable],
+    coverage: [l('Kriteria Stage 2 dengan data tersedia', 'Stage 2 criteria with data'), ({ current }) => current ? n(8 - current.missing) + '/8' : f.unavailable],
+    rs: ['RS Rating', ({ current }) => n(current?.rsRating)],
+    distance: [l('Jarak harga pantauan', 'Distance to watch level'), ({ watch }) => signed(watch.distancePct)],
+    volume: [l('Volume sesi acuan', 'Session volume'), ({ watch }) => Number.isFinite(watch.dayVolumeRatio) ? n(watch.dayVolumeRatio) + '×' : f.unavailable],
+    rating: [l('Bintang yang kamu beri', 'Your star rating'), ({ watch }) => n(watch.rating)],
+  };
+  const first = leads ? stock : peer;
+  const second = leads ? peer : stock;
+  if (factor === 'signals') {
+    if (first.watch.status === 'breakout' && second.watch.status !== 'breakout') {
+      return first.symbol + l(' menempati urutan lebih atas karena penutupan dan volume memenuhi aturan breakout Pantauan.',
+        ' ranks higher because the close and volume meet the Watchlist breakout rules.');
+    }
+    const checks = ({ watch, levels }) => [
+      watchStatus(watch.status),
+      watch.volumePass === true && l('volume Pantauan memenuhi ambang', 'Watchlist volume met the threshold'),
+      levels?.pivot?.breakout && levels.pivot.rvolOk && l('breakout pivot terkonfirmasi volume', 'pivot breakout confirmed by volume'),
+      levels?.resistanceBroken && levels.breakoutVolumeConfirmed && l('Scan Matematis terkonfirmasi', 'Mathematical Scan confirmed'),
+      levels?.pivot?.chaseOk === false && l('harga melewati batas jarak pivot', 'price exceeded the pivot distance limit'),
+    ].filter(Boolean).join(', ');
+    return first.symbol + ' (' + checks(first) + ')' + l(' berada di atas ', ' ranks ahead of ') + second.symbol + ' (' + checks(second) + ').';
+  }
+  const metric = metrics[factor];
+  if (!metric) return null;
+  const [name, format] = metric;
+  return first.symbol + l(' berada di atas ', ' ranks ahead of ') + second.symbol + l(' berdasarkan ', ' on ')
+    + name + ' (' + format(first) + ' / ' + format(second) + ').';
 }
 
 function watchlistMessage(ctx, intent, f, sections) {
@@ -152,13 +258,24 @@ function watchlistMessage(ctx, intent, f, sections) {
     : l('Harga dan indikator pantauan belum dapat dimuat.', 'Watchlist quotes and indicators could not be loaded.') };
   const leading = stocks[0];
   const why = intent.why && stocks.length === 1;
+  const filtered = intent.symbols.length || intent.status || intent.stars || intent.category || intent.stageMin !== null
+    || intent.market || intent.priceNear || intent.volume || intent.change;
+  const priority = watchlistPriority(leading, watchlist.priority, f);
   for (const stock of stocks) {
     const { current, reference, watch, levels } = stock;
+    const stage = current ? current.passed + '/8' + (current.missing ? ' · ' + current.missing + l(' belum tersedia', ' unavailable') : '') : f.unavailable;
+    const volume = Number.isFinite(watch.dayVolumeRatio) ? n(watch.dayVolumeRatio) + '×' : f.unavailable;
+    const status = icons[watchLabels[watch.status][2]] + ' ' + watchStatus(watch.status);
+    const expanded = why || intent.more;
+    const metrics = expanded ? [
+      item('Stage 2', stage),
+      item(l('Volume sesi acuan', 'Session volume'), Number.isFinite(watch.dayVolumeRatio) ? volume + ' ' + l('rata-rata 50 sesi', '50-session average') : volume),
+      item(l('Status Pantauan', 'Watchlist status'), status),
+      finiteItem('RS Rating', current?.rsRating, n),
+    ] : ['Stage 2 ' + stage + ' · ' + item(l('Volume', 'Volume'), volume) + ' · ' + status];
     const details = [
       item(l('Penutupan', 'Close'), money(reference?.close, stock.currency) + (reference?.date ? ' · ' + when(reference.date) : '')),
-      item('Stage 2', current ? current.passed + '/8 · ' + current.failed + l(' gagal', ' failed') + ' · ' + current.missing + l(' belum tersedia', ' unavailable') : f.unavailable),
-      item(l('Volume sesi acuan', 'Session volume'), Number.isFinite(watch.dayVolumeRatio) ? n(watch.dayVolumeRatio) + '× ' + l('rata-rata 50 sesi', '50-session average') : f.unavailable),
-      item(l('Status Pantauan', 'Watchlist status'), icons[watchLabels[watch.status][2]] + ' ' + watchStatus(watch.status)),
+      ...metrics,
       finiteItem(l('Jarak dari harga pantauan', 'Distance from watch level'), watch.distancePct, signed),
       (intent.category || intent.more) && watch.categories.length > 0 && item(l('Kategori', 'Category'), watch.categories.map((key) => {
         const name = watchlistCategories[key];
@@ -171,21 +288,15 @@ function watchlistMessage(ctx, intent, f, sections) {
       intent.change && stock.previousWatch && item(l('Status sesi sebelumnya dengan level pantauan saat ini', 'Prior session status at the current watch level'),
         watchStatus(stock.previousWatch.status)),
     ];
-    if (why || intent.more) {
+    if (expanded) {
       if (watch.status === 'breakout') details.push(l('Harga tutup melewati harga pantauan dan salah satu dari dua sesi lolos ambang volume 1,4×.',
         'The close is above the watch level and at least one of the last two sessions passed the 1.4× volume threshold.'));
       else if (watch.status === 'near') details.push(watch.volumePass
         ? l('Volume memenuhi ambang, sementara harga tutup masih di bawah atau sama dengan harga pantauan.', 'Volume passed, while the close remains at or below the watch level.')
         : l('Harga tutup melewati harga pantauan. Konfirmasi volume masih dibutuhkan.', 'The close exceeded the watch level. Volume confirmation is still needed.'));
+      else if (watch.status === 'none' && !(watch.priceToWatch > 0)) details.push(l('Harga pantauan perlu diisi untuk menguji breakout.', 'Set a watch price to evaluate a breakout.'));
       if (levels?.pivot?.chaseOk === false) details.push(l('Harga tutup melampaui ambang jarak dari pivot Minervini.', 'The close exceeds the Minervini pivot extension threshold.'));
       if (current?.missing > 0) details.push(l('Sebagian kriteria Stage 2 masih menunggu data.', 'Some Stage 2 criteria still need data.'));
-    } else {
-      if (watch.status === 'breakout') details.push(l('Penutupan dan volume memenuhi aturan breakout Pantauan.', 'The close and volume meet the Watchlist breakout rules.'));
-      else if (watch.status === 'near') details.push(watch.volumePass
-        ? l('Volume terkonfirmasi. Harga pantauan belum dilewati.', 'Volume is confirmed. The close has yet to clear the watch level.')
-        : l('Harga pantauan dilewati. Konfirmasi volume masih dibutuhkan.', 'The close cleared the watch level. Volume confirmation is still needed.'));
-      else if (current?.passed >= 7) details.push(l('Kriteria tren banyak yang lolos. Konfirmasi breakout masih menunggu.', 'Most trend criteria pass. Breakout confirmation is still pending.'));
-      if (levels?.pivot?.chaseOk === false) details.push(l('Jarak penutupan dari pivot melampaui ambang ekstensi.', 'The close exceeds the pivot extension threshold.'));
     }
     sections.push(section(label(stock), details));
   }
@@ -195,16 +306,17 @@ function watchlistMessage(ctx, intent, f, sections) {
     n(watchlist.volumeChecked) + '/' + n(watchlist.total) + l(' ticker dapat diuji terhadap ambang volume.',
       ' tickers can be checked against the volume threshold.'),
   ]));
-  if (leading && !why && !intent.status && !intent.stars && !intent.category && !intent.stageMin) {
-    const remark = leading.watch.status === 'breakout'
-      ? l(' berada di urutan teratas karena harga dan volume memenuhi aturan Pantauan.', ' ranks first because price and volume meet the Watchlist rules.')
-      : l(' berada di urutan teratas berdasarkan data tren dan konfirmasi yang tersedia.', ' ranks first on the available trend and confirmation data.');
-    if (leading.reference?.date) sections.push(section(l('💡 Myoui Insight', '💡 Myoui insight'), [label(leading) + remark]));
-  }
-  const count = n(watchlist.matchCount) + l(' ticker dari ', ' tickers out of ') + n(watchlist.total);
-  return { title, lead: why ? label(leading) + l(' menonjol karena kombinasi bukti berikut.', ' stands out for the following reasons.')
-    : count + l(' cocok dengan permintaanmu.', ' match your request.') + (watchlist.matchCount > stocks.length
-      ? ' ' + l('Berikut ', 'Here are the top ') + n(stocks.length) + l(' teratas.', ' results.') : '') };
+  if (why) return { title: l('Alasan penilaian ' + leading.symbol, 'Why ' + leading.symbol), lead: priority };
+  const lead = filtered ? n(watchlist.matchCount) + l(' ticker memenuhi filter.', ' tickers match the filters.')
+    : [
+      watchlist.fullStage2 > 0 ? n(watchlist.fullStage2) + l(' ticker memenuhi 8/8 Stage 2.', ' tickers meet all 8 Stage 2 criteria.')
+        : n(watchlist.total) + l(' ticker ada dalam Pantauan.', ' tickers are on your Watchlist.'),
+      watchlist.breakouts > 0 ? n(watchlist.breakouts) + l(' ticker sudah breakout menurut aturan Pantauan.', ' tickers have a Watchlist breakout.')
+        : l('Data sesi yang tersedia belum menunjukkan breakout Pantauan.', 'The available sessions show no Watchlist breakout.'),
+    ].join(' ');
+  if (!filtered && priority) sections.push(section(l('Pertimbangan urutan', 'What drives the ranking'), [priority]));
+  const shown = watchlist.matchCount > stocks.length ? l(' Ditampilkan ', ' Showing ') + n(stocks.length) + l(' hasil teratas.', ' top results.') : '';
+  return { title, lead: lead + shown };
 }
 
 function portfolioMessage(ctx, intent, f, sections) {
@@ -301,7 +413,7 @@ function setupsMessage(ctx, intent, f, sections) {
 
 function scannerMessage(ctx, intent, f, sections) {
   const { scanner } = ctx;
-  const { l, label, n, pct, money } = f;
+  const { l, label, n, money } = f;
   const title = intent.multi ? l('Scanner lintas sinyal', 'Multi-signal scanner') : l('Hasil Scanner', 'Scanner results');
   if (scanner.status === 'unsupported') return { title, lead: l('Kombinasi bursa, periode, dan metode ini belum didukung Pemindai.',
     'The scanner does not support this market, timeframe and method combination.') };
@@ -314,32 +426,46 @@ function scannerMessage(ctx, intent, f, sections) {
     if (scanner.latestDate) sections.push(section('', [l('Laporan terakhir yang tersedia bertanggal ', 'The latest available report is dated ') + scanner.latestDate + '.']));
     return { title, lead };
   }
-  const lead = n(scanner.matchCount) + l(' ticker cocok pada laporan ', ' matching tickers in the report for ') + scanner.date + '.';
-  sections.push(section(l('Cakupan laporan', 'Report coverage'), [
-    scanner.status === 'partial' && l('Data hanya mencakup sebagian pemindaian atau baris tersimpan.', 'The report covers only part of the scans or stored rows.'),
-    ...scanner.modes.map((mode) => item(mode.label === 'Konsolidasi' ? l('Konsolidasi', 'Consolidation')
-      : mode.label === 'Scan matematis' ? l('Scan matematis', 'Mathematical Scan') : mode.label, mode.status === 'failed' ? l('gagal dimuat', 'failed')
-      : n(mode.matched) + l(' temuan tersimpan yang cocok', ' stored matches') + (mode.status === 'partial' ? ' · ' + l('sebagian', 'partial') : ''))),
+  const modeName = (name) => name === 'Konsolidasi' ? l('Konsolidasi', 'Consolidation')
+    : name === 'Scan matematis' ? l('Scan matematis', 'Mathematical Scan') : name;
+  const lead = n(scanner.matchCount) + (intent.multi
+    ? l(' ticker muncul di minimal dua metode pada laporan ', ' tickers appeared in at least two methods in the ')
+    : l(' ticker unik tercatat pada laporan ', ' unique tickers were recorded in the ')) + scanner.date + l('.', ' report.');
+  sections.push(section(intent.multi ? l('Ticker per metode dalam hasil lintas sinyal', 'Tickers by method among the multi-signal results')
+    : l('Ticker per metode', 'Tickers by method'), [
+    scanner.status === 'partial' && l('Angka dihitung dari bagian laporan yang tersedia.', 'Counts use the available parts of the report.'),
+    ...scanner.modes.map((mode) => item(modeName(mode.label), mode.status === 'failed' ? l('gagal dimuat', 'failed')
+      : n(mode.matched) + l(' ticker', ' tickers') + (mode.status === 'partial' || mode.total > mode.rowsPresent ? ' · ' + l('data sebagian', 'partial data') : ''))),
     (scanner.crossCounts.golden || scanner.crossCounts.death) && item('Golden Cross / Death Cross',
       n(scanner.crossCounts.golden) + ' / ' + n(scanner.crossCounts.death)),
     !scanner.matchCount && l('Tidak ada temuan yang cocok pada baris yang tersedia.', 'No matching signals appear in the available rows.'),
   ]));
+  const detailed = intent.more || intent.symbols.length === 1;
   for (const row of scanner.rows) {
-    const lines = row.signals.slice(0, 5).map((signal) => [
-      signal.label, signal.averages?.join(' / '), signal.date,
-      signal.close != null ? money(signal.close, row.currency) : null,
-      signal.volumeRatio != null ? n(signal.volumeRatio) + '× ' + l('volume', 'volume') : null,
-      signal.retracementRatio != null ? 'Fibo ' + n(signal.retracementRatio) : null,
-    ].filter(Boolean).join(' · '));
-    if (row.stage2) lines.push('Stage 2 ' + row.stage2.passed + '/8 · ' + row.stage2.date);
+    const signals = row.signals.slice(0, 5).map((signal) => {
+      const wedge = signal.mode.startsWith('falling-wedge');
+      const date = signal.date ? (wedge ? 'breakout ' : '') + signal.date : null;
+      const confirmation = signal.confirmationDate && signal.confirmationDate !== signal.date
+        ? l('konfirmasi ', 'confirmation ') + signal.confirmationDate : null;
+      const facts = [modeName(signal.label), signal.averages?.join(' / '), date, confirmation];
+      if (detailed) facts.push(
+        signal.close != null ? money(signal.close, row.currency) : null,
+        signal.volumeRatio != null ? n(signal.volumeRatio) + '× ' + l('volume', 'volume') : null,
+        signal.retracementRatio != null ? 'Fibo ' + n(signal.retracementRatio) : null,
+      );
+      return facts.filter(Boolean).join(' · ');
+    });
+    const lines = detailed ? signals : [signals.join(' / ')];
+    if (row.stage2) lines.push('Stage 2 ' + row.stage2.passed + '/8 · ' + row.stage2.date
+      + (row.stage2.missing ? ' · ' + n(row.stage2.missing) + l(' data belum tersedia', ' unavailable') : ''));
     if (row.currentPrice) lines.push(item(l('Penutupan terbaru', 'Latest close'), money(row.currentPrice.close, row.currentPrice.currency) + ' · ' + row.currentPrice.date));
     if (row.pivotExtended) lines.push(l('Penutupan melampaui batas jarak dari pivot.', 'The close exceeds the pivot extension threshold.'));
     if (row.inWatchlist) lines.push(l('Ada di Pantauan.', 'Already on your Watchlist.'));
     sections.push(section(label(row), lines));
   }
   if (scanner.rows.some(({ independentModes }) => independentModes > 1)) sections.push(section('', [
-    l('Sebagian metode menggunakan data harga yang sama. Sinyal yang searah bisa saling berkaitan.',
-      'Some methods use the same price data. Aligned signals can be correlated.'),
+    l('Tanggal setiap sinyal mengikuti sesi yang dipakai metodenya. Beberapa metode bisa memakai data harga yang sama.',
+      'Each signal is dated to the session its method used. Some methods can use the same price data.'),
   ]));
   if (scanner.comparison) {
     const previous = scanner.comparison;
@@ -573,15 +699,30 @@ function generalMessage(ctx, intent, f) {
 function followUps(ctx, intent, f) {
   const { l } = f;
   const first = ctx.stocks[0]?.symbol;
+  const comparisonFocus = intent.comparisonSubject ?? ctx.comparison?.leading?.symbol ?? ctx.stocks[1]?.symbol;
+  const scanner = ctx.scanner;
+  const scannerTicker = scanner?.rows?.[0]?.symbol;
+  const drillScanner = scannerTicker && !intent.symbols.includes(scannerTicker)
+    ? l('Tampilkan detail Scanner ' + scannerTicker + ' dari laporan tadi', 'Show Scanner details for ' + scannerTicker + ' from the previous report')
+    : null;
+  const compareScanner = ['done', 'partial'].includes(scanner?.status) && !scanner.comparison && !intent.compare
+    ? l('Bandingkan hasil Scanner dengan kemarin', 'Compare scanner results with yesterday') : null;
+  const compareStage = comparisonFocus
+    ? l('Jelaskan Stage 2 ' + comparisonFocus, 'Explain Stage 2 for ' + comparisonFocus) : null;
   const suggestions = {
     general: [], discovery: first ? [l('Kenapa ' + first + '?', 'Why ' + first + '?')] : [],
     stock: intent.aspect === 'stage2' ? [l('Lihat pivot dan volume', 'Show pivot and volume')]
       : [l('Jelaskan rincian Stage 2', 'Explain the Stage 2 criteria'), l('Lihat level entry dan stop-loss', 'Show entry and stop-loss levels')],
-    comparison: [l('Mana yang lebih menarik?', 'Which is stronger?'), l('Kenapa yang kedua?', 'Why the second one?')],
-    watchlist: first ? [l('Kenapa ' + first + '?', 'Why ' + first + '?'), l('Lihat Pantauan dengan Stage 2 minimal 7/8', 'Show Watchlist with at least 7/8 Stage 2')] : [],
-    scanner: ctx.scanner?.status === 'running' || ctx.scanner?.status === 'unavailable'
-      ? [l('Tampilkan laporan scanner terbaru', 'Show the latest scanner report')]
-      : [l('Ada ticker dari beberapa scanner?', 'Any tickers across multiple scanners?'), l('Bandingkan hasil scanner dengan kemarin', 'Compare scanner results with yesterday')],
+    comparison: intent.why || intent.comparisonSubject
+      ? [compareStage] : [l('Kenapa yang kedua?', 'Why the second one?'), compareStage],
+    watchlist: first ? [
+      intent.why ? l('Jelaskan Stage 2 ' + first, 'Explain Stage 2 for ' + first) : l('Kenapa ' + first + '?', 'Why ' + first + '?'),
+      intent.stageMin !== 7 && l('Lihat Pantauan dengan Stage 2 minimal 7/8', 'Show Watchlist with at least 7/8 Stage 2'),
+    ] : [],
+    scanner: ['running', 'unavailable'].includes(scanner?.status)
+      ? [scanner.latestDate && l('Tampilkan laporan Scanner terakhir yang tersedia', 'Show the latest available Scanner report')]
+      : [!intent.multi && !intent.symbols.length && scanner?.rows?.some(({ independentModes }) => independentModes > 1)
+        && l('Ada ticker dari beberapa Scanner?', 'Any tickers across multiple Scanners?'), drillScanner, compareScanner],
     portfolio: [l('Posisi mana yang dekat stop-loss?', 'Which positions are near stop-loss?'), l('Evaluasi trading bulan ini', 'Review trading this month')],
     performance: [l('Bandingkan performa bulan ini dengan bulan lalu', 'Compare this month’s trading performance with last month'), l('Lihat rincian setup trading', 'Show more trading performance by setup')],
     wallet: [l('Apakah saldo cukup jika semua setup terpicu?', 'Is the balance enough if every trade setup triggers?')],
@@ -590,7 +731,8 @@ function followUps(ctx, intent, f) {
     briefing: [l('Apa yang menarik di Pantauan?', 'What stands out in my Watchlist?'), l('Ringkas portofolioku', 'Summarize my portfolio')],
     dashboard: [l('Setup mana yang dekat entry?', 'Which trade setup is closest to entry?')],
   };
-  return suggestions[intent.view] ?? [];
+  const normalize = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return (suggestions[intent.view] ?? []).filter((text) => text && normalize(text) !== normalize(ctx.question));
 }
 
 const formatters = {
@@ -642,7 +784,7 @@ export function formatAssistantResult(ctx, intent) {
     message = formatter?.(ctx, intent, f, sections);
     message ??= generalMessage(ctx, intent, f);
     const insight = groundedInsights[ctx.insight];
-    if (insight && (intent.why && !ctx.comparison || !message.lead)) message.lead = f.l(...insight);
+    if (insight && (intent.why && !['watchlist', 'comparison'].includes(intent.view) || !message.lead)) message.lead = f.l(...insight);
   }
   if (ctx.errors.length) notes.push(f.l('Sebagian data gagal dimuat. Ringkasan mengikuti data yang berhasil dibaca.',
     'Some data could not be loaded. This summary uses the data that was available.'));

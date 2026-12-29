@@ -5,7 +5,9 @@ import {
 } from './scannerWhatsAppLinks.js';
 import { formatDailyWhatsApp, getScannerReport } from './scannerWhatsAppReports.js';
 import { answerStockQuestion } from './scannerStockAssistant.js';
-import { assistantConversationRef, assistantMemory, saveAssistantMemory } from './assistantConversation.js';
+import {
+  assistantConversationRef, assistantMemory, assistantResetReply, isAssistantReset, resetAssistantMemory, saveAssistantMemory,
+} from './assistantConversation.js';
 import { openStockStops, scannerDeliveries } from './scannerStopLoss.js';
 
 const deliveryLeaseMs = 4 * 60_000;
@@ -99,6 +101,7 @@ export async function scannerChatReply(db, { id, senderId, phone, text }) {
   const question = text.trim().slice(0, 1200);
   if (!question) return { reply: null };
   const now = Date.now();
+  const reset = isAssistantReset(question);
   const stop = /^(stop|berhenti)\s+(?:sl|stop[ -]?loss)$/i.test(question) ? 'stopLoss'
     : /^(stop|berhenti)$/i.test(question) ? 'daily' : null;
   const message = db.collection('scannerWhatsAppChats').doc(digestId(`chat:${id}`));
@@ -110,7 +113,7 @@ export async function scannerChatReply(db, { id, senderId, phone, text }) {
     const previous = (await transaction.get(message)).data();
     if (previous?.generation === linked.link.generation) {
       if (previous.reply) return { reply: previous.reply };
-      if (previous.leaseUntil > now) return null;
+      if (previous.cancelled || previous.leaseUntil > now) return null;
     }
     if (stop) {
       const kind = stop === 'stopLoss' ? 'Pemberitahuan stop-loss' : 'Ringkasan harian';
@@ -119,14 +122,23 @@ export async function scannerChatReply(db, { id, senderId, phone, text }) {
       transaction.set(message, { generation: linked.link.generation, reply, createdAt: now });
       return { reply };
     }
-    if (linked.link.nextQuestionAt > now) return null;
-    const conversation = linked.link.uid ? assistantConversationRef(db, linked.link.uid, 'whatsapp', linked.link.generation) : null;
-    const conversationMemory = conversation ? assistantMemory(await transaction.get(conversation), now) : null;
+    if (!reset && linked.link.nextQuestionAt > now) return null;
+    const conversation = assistantConversationRef(db, linked.link.uid ?? linked.ref.id, 'whatsapp', linked.link.generation);
+    const session = await transaction.get(conversation);
+    const conversationMemory = assistantMemory(session, now);
+    if (reset) {
+      const reply = assistantResetReply(conversationMemory?.language);
+      resetAssistantMemory(transaction, conversation);
+      transaction.set(message, { generation: linked.link.generation, reply, createdAt: now });
+      return { reply };
+    }
     transaction.update(linked.ref, { nextQuestionAt: now + 5_000 });
     transaction.set(message, { generation: linked.link.generation, lease, leaseUntil: now + 60_000, createdAt: now });
     return {
       generation: linked.link.generation, account: linked.ref, uid: linked.link.uid, conversation, previous: conversationMemory,
-      focus: linked.link.focusAt > now - 30 * 60_000 ? linked.link.focus : [],
+      startedAt: now, resetId: session.data()?.resetId ?? null,
+      focus: !session.exists && linked.link.focusAt > now - 30 * 60_000 && scannerDay(linked.link.focusAt) === scannerDay(now)
+        ? linked.link.focus : [],
     };
   });
   if (!state || state.reply) return { reply: state?.reply ?? null, id: message.id };
@@ -134,11 +146,14 @@ export async function scannerChatReply(db, { id, senderId, phone, text }) {
   const origin = process.env.URL || 'https://seticker.netlify.app';
   const response = await answerStockQuestion(db, { uid: state.uid, question, previous: state.previous, focus: state.focus, origin });
   const reply = await db.runTransaction(async (transaction) => {
-    const refs = state.conversation ? [state.account, message, state.conversation] : [state.account, message];
-    const [account, previous, session] = await transaction.getAll(...refs);
+    const [account, previous, session] = await transaction.getAll(state.account, message, state.conversation);
     if (account.data()?.generation !== state.generation || previous.data()?.lease !== lease) return null;
+    const saved = saveAssistantMemory(transaction, state.conversation, session, response.memory, state);
+    if (!saved) {
+      transaction.update(message, { cancelled: true, leaseUntil: 0 });
+      return null;
+    }
     transaction.update(message, { reply: response.answer, leaseUntil: 0 });
-    if (state.conversation) saveAssistantMemory(transaction, state.conversation, session, response.memory, now);
     return response.answer;
   });
   return { reply, id: message.id };

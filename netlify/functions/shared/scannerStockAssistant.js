@@ -74,10 +74,15 @@ function recordContext(intent, previous, data, headline) {
   const subjects = [...new Set(shown.map(({ symbol }) => symbol))].filter((symbol) => assistantTickerPattern.test(symbol)).slice(0, 7);
   const choices = shown.filter(({ symbol }) => assistantTickerPattern.test(symbol)).slice(0, intent.more ? 7 : 5)
     .map(({ id, symbol }) => ({ symbol, ...(typeof id === 'string' && id.length <= 128 && { id }) }));
+  const { topics: previousTopics = [], ...previousTopic } = previous ?? {};
+  const topics = previousTopic.view && previousTopic.view !== view && previousTopic.view !== 'general'
+    ? [previousTopic, ...previousTopics.filter((item) => item.view !== view && item.view !== previousTopic.view)].slice(0, 5)
+    : previousTopics;
   return {
-    view, language, market, timeframe, category, period, aspect, stageMin, stars, status, side, positionType, membership, average,
+    view, language, market, timeframe, category, period: data.scanner?.modes?.length ? data.scanner.date ?? period : period,
+    aspect, stageMin, stars, status, side, positionType, membership, average, multi: intent.multi,
     hypothetical, subjects: subjects.length ? subjects : intent.symbols.slice(0, 6),
-    choices,
+    choices, topics,
     leadSymbol: data.comparison ? data.comparison.leading?.symbol ?? null : subjects[0] ?? null,
     summary: headline.slice(0, 350),
     adviceNoticeShown: intent.adviceNotice || previous?.adviceNoticeShown === true,
@@ -109,7 +114,7 @@ async function stockData(market, intent, now, search) {
   const priceDate = historicalStockDate(intent.period)
     ?? (intent.period === 'yesterday' ? reportDateFor('yesterday', now) : null);
   const stocks = await Promise.all(intent.symbols.map((symbol) => market.stock(symbol, {
-    date: priceDate, timeframe: intent.timeframe, withFundamentals: intent.aspect === 'fundamental' || (!intent.aspect && intent.view === 'stock'),
+    date: priceDate, timeframe: intent.timeframe, withFundamentals: intent.aspect === 'fundamental' || (!intent.aspect && intent.more && intent.view === 'stock'),
     detail: intent.aspect !== 'price', currentQuote: intent.aspect !== 'ohlcv',
   })));
   const publicSymbols = stocks.filter(({ name }) => name).map(({ symbol, name }) => [symbol, name].join(' '));

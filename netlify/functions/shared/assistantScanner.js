@@ -86,9 +86,7 @@ export function summarizeAssistantScans(report, intent, watchlist = [], stage2 =
   // A daily global report can also be filtered to IDX, which has no standalone selector.
   const modeKeys = scanKeys({ ...intent, market: report.region === 'auto' ? 'auto' : report.region ?? 'auto' });
   const scans = (report.scans ?? []).filter(({ mode }) => modeKeys.includes(mode));
-  const crossCounts = { golden: 0, death: 0 };
   const groups = new Map();
-  const rowCounts = new Map();
   for (const scan of scans) {
     const raw = Array.isArray(scan.rows) ? scan.rows : [];
     const seen = new Map();
@@ -107,15 +105,14 @@ export function summarizeAssistantScans(report, intent, watchlist = [], stage2 =
         if (average && !existing.averages.includes(average)) existing.averages.push(average);
         continue;
       }
-      if (signal === 'Golden Cross') crossCounts.golden++;
-      if (signal === 'Death Cross') crossCounts.death++;
       const item = groups.get(row.symbol) ?? {
         symbol: row.symbol, name: row.name ?? null, currency: row.currency ?? null, inWatchlist: inList, signals: [],
         stage2: stage2.get(row.symbol) ?? null,
       };
       const detail = {
         mode: scan.mode, label: signal || scan.label, averages: average ? [average] : [],
-        date: row.date ?? row.confirmationDate ?? null, close: row.close ?? null, volumeRatio: row.volumeRatio ?? null,
+        date: row.breakoutDate ?? row.date ?? null, confirmationDate: row.confirmationDate ?? null,
+        close: row.close ?? null, volumeRatio: row.volumeRatio ?? null,
         retracementRatio: row.retracementRatio ?? null, retracementLevel: row.retracementLevel ?? null,
         resistance: row.resistance ?? null, support: row.support ?? null,
       };
@@ -123,13 +120,8 @@ export function summarizeAssistantScans(report, intent, watchlist = [], stage2 =
       seen.set(identity, detail);
       groups.set(row.symbol, item);
     }
-    rowCounts.set(scan.mode, seen.size);
   }
 
-  const modes = scans.map(({ mode, label, status, total, rows, checked, failed }) => ({
-    mode, label, status, total: total ?? null, rowsPresent: rows?.length ?? 0, matched: rowCounts.get(mode),
-    checked: checked ?? null, failed: failed ?? null,
-  }));
   const candidates = [...groups.values()].map((row) => ({ ...row, independentModes: new Set(row.signals.map(({ mode }) => mode)).size }))
     .filter(({ independentModes }) => !intent.multi || independentModes > 1)
     .sort((a, b) => b.independentModes - a.independentModes
@@ -137,6 +129,21 @@ export function summarizeAssistantScans(report, intent, watchlist = [], stage2 =
       - Number(a.signals.some(({ mode }) => mode === 'scan' || mode.startsWith('falling-wedge')))
       || (b.stage2?.passed ?? -1) - (a.stage2?.passed ?? -1)
       || a.symbol.localeCompare(b.symbol));
+  const crossCounts = { golden: 0, death: 0 };
+  const rowCounts = new Map();
+  for (const { signals } of candidates) {
+    for (const mode of new Set(signals.map((signal) => signal.mode))) {
+      rowCounts.set(mode, (rowCounts.get(mode) ?? 0) + 1);
+    }
+    for (const { label } of signals) {
+      if (label === 'Golden Cross') crossCounts.golden++;
+      if (label === 'Death Cross') crossCounts.death++;
+    }
+  }
+  const modes = scans.map(({ mode, label, status, total, rows, checked, failed }) => ({
+    mode, label, status, total: total ?? null, rowsPresent: rows?.length ?? 0, matched: rowCounts.get(mode) ?? 0,
+    checked: checked ?? null, failed: failed ?? null,
+  }));
   const status = modes.length === 0 ? 'unavailable'
     : modes.every((mode) => mode.status === 'failed') ? 'failed'
     : modes.some((mode) => mode.status !== 'done' || mode.total > mode.rowsPresent) ? 'partial' : 'done';
